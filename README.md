@@ -72,7 +72,7 @@ The APKs in `builds/` use the hosted API over HTTPS (`EXPO_PUBLIC_API_URL` in `a
 
 Test builds are in `builds/` (`FitLife-member.apk`, `FitLife-trainer.apk`): release mode, arm64 phones, signed with the Android debug key. They are for testing on your own devices, not for the Play Store.
 
-Each app reads the API address from `apps/<app>/.env` (`EXPO_PUBLIC_API_URL`) at build time. It is currently this PC's Wi-Fi address, so the phone must be on the same network, the API must be running (`npm run api`), and Windows Firewall must allow inbound connections on port 4000. If the PC's address changes, update `.env` and rebuild. Plain `http://` is allowed in these builds through `expo-build-properties` (`usesCleartextTraffic`); remove that and use HTTPS before any real release.
+Each app reads the API address from `apps/<app>/.env` (`EXPO_PUBLIC_API_URL`) at build time. It points at the hosted API (`https://fitlife-iolh.onrender.com`), so the APKs work on any phone with internet, without this PC. Plain `http://` is blocked (`usesCleartextTraffic: false`). After changing `.env`, delete `android/app/build/generated/assets/react`, `android/app/build/generated/res/react` and the Metro cache before rebuilding, or the old bundle is reused.
 
 To rebuild on Windows:
 
