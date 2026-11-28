@@ -1,0 +1,14 @@
+**/node_modules
+**/.expo
+**/.next
+**/android
+**/ios
+**/dist
+builds
+.git
+**/.env
+**/.env.*
+!**/.env.example
+**/*.db
+**/*.db-journal
+**/coverage
