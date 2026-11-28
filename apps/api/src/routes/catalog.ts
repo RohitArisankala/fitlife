@@ -262,7 +262,7 @@ catalogRouter.get('/foods', async (req, res) => {
   res.json({ items, ...pageInfo(total, q.page, q.limit) });
 });
 
-const favSchema = z.object({ kind: z.enum(['WORKOUT', 'EXERCISE', 'MEAL', 'PROGRAMME']), itemId: z.string() });
+const favSchema = z.object({ kind: z.enum(['WORKOUT', 'EXERCISE', 'MEAL', 'PROGRAMME', 'FOOD']), itemId: z.string() });
 
 catalogRouter.get('/favourites', requireAuth, async (req, res) => {
   const favourites = await prisma.favourite.findMany({ where: { userId: me(req).id }, orderBy: { createdAt: 'desc' } });

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MEAL_TYPES } from '@gym/shared';
 import { prisma } from '../db';
 import { me, requireAuth } from '../lib/auth';
+import { dayRe, isoDay, localDay, shiftDay } from '../lib/day';
 import { badRequest, conflict, HttpError, notFound, parse } from '../lib/http';
 import { getEntitlement } from '../services/entitlement';
 
@@ -14,14 +15,7 @@ import { getEntitlement } from '../services/entitlement';
 export const trackingRouter = Router();
 trackingRouter.use(requireAuth);
 
-const dayRe = /^\d{4}-\d{2}-\d{2}$/;
-const dayString = z.string().regex(dayRe, 'Use YYYY-MM-DD');
-const isoDay = (d: Date) => d.toISOString().slice(0, 10);
-const shiftDay = (day: string, n: number) => {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return isoDay(d);
-};
+export const dayString = z.string().regex(dayRe, 'Use YYYY-MM-DD');
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Writes are allowed for the last 30 days and up to one day ahead (timezones). */
@@ -41,7 +35,7 @@ async function assertReadableDay(userId: string, day: string) {
 
 const LIMITS = { calories: [1200, 5000], proteinG: [20, 400], carbsG: [20, 800], fatG: [20, 300], waterMl: [500, 6000], steps: [1000, 50000] } as const;
 
-async function targetsFor(userId: string) {
+export async function targetsFor(userId: string) {
   const p = await prisma.memberProfile.findUnique({ where: { userId } });
   const weight = p?.weightKg ?? null;
   // Simple, conservative estimates; the member confirms or edits them. Never below 1,200 kcal.
@@ -141,6 +135,38 @@ function serializeEntry(r: Awaited<ReturnType<typeof prisma.foodLog.findFirstOrT
     carbsG: round1(r.carbsG),
     fatG: round1(r.fatG),
     fiberG: round1(r.fiberG),
+    edited: Array.isArray(r.corrections) && r.corrections.length > 0,
+    corrections: Array.isArray(r.corrections) ? r.corrections : [],
+  };
+}
+
+/**
+ * Estimated energy used by activity (PRD §04). Shown next to food intake, never added to the
+ * calorie budget, and always labelled as an estimate.
+ */
+async function activityFor(userId: string, day: string) {
+  const [user, logs, step] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true, memberProfile: { select: { weightKg: true } } } }),
+    prisma.workoutLog.findMany({
+      where: { userId, completedAt: { gte: new Date(`${shiftDay(day, -1)}T00:00:00Z`), lt: new Date(`${shiftDay(day, 2)}T00:00:00Z`) } },
+      select: { completedAt: true, durationSec: true, perceivedEffort: true },
+    }),
+    prisma.stepDay.findUnique({ where: { userId_day: { userId, day } } }),
+  ]);
+  const weight = user.memberProfile?.weightKg ?? 70;
+  const todays = logs.filter((l) => localDay(l.completedAt, user.timezone) === day);
+  // MET estimate scaled by how hard the member said it felt (easy ≈ 3.5 MET, very hard ≈ 8).
+  const workoutKcal = todays.reduce((s, l) => {
+    const met = 3.5 + ((l.perceivedEffort ?? 5) - 1) * 0.5;
+    return s + met * weight * ((l.durationSec ?? 0) / 3600);
+  }, 0);
+  const stepsKcal = (step?.steps ?? 0) * 0.04 * (weight / 70);
+  return {
+    workoutKcal: Math.round(workoutKcal),
+    stepsKcal: Math.round(stepsKcal),
+    workouts: todays.length,
+    isEstimate: true,
+    note: 'Activity is a rough estimate from your workouts and steps. It is shown separately and is not added to your food budget.',
   };
 }
 
@@ -186,7 +212,8 @@ trackingRouter.get('/diary', async (req, res) => {
   const { day } = parse(z.object({ day: dayString }), req.query);
   const u = me(req);
   await assertReadableDay(u.id, day);
-  res.json(await diaryFor(u.id, day));
+  const [diary, activity] = await Promise.all([diaryFor(u.id, day), activityFor(u.id, day)]);
+  res.json({ ...diary, activity });
 });
 
 const customSchema = z.object({
@@ -241,10 +268,14 @@ trackingRouter.patch('/diary/:id', async (req, res) => {
     let grams = body.grams;
     if (body.portionCount && row.portionLabel && row.portionCount) grams = (row.quantity / row.portionCount) * body.portionCount;
     const n = await computeEntry({ foodId: row.foodId ?? undefined, grams, mealId: row.mealId ?? undefined, servings: body.servings });
+    // Keep what the entry said before, so corrections stay visible (PRD §04).
+    const previous = Array.isArray(row.corrections) ? row.corrections : [];
+    const snapshot = { at: new Date().toISOString(), quantity: row.quantity, unit: row.unit, portionLabel: row.portionLabel, portionCount: row.portionCount, calories: Math.round(row.calories) };
     data = {
       ...data, quantity: n.quantity, calories: n.calories, proteinG: n.proteinG, carbsG: n.carbsG, fatG: n.fatG, fiberG: n.fiberG,
       portionCount: body.portionCount && row.portionLabel ? body.portionCount : body.grams ? null : row.portionCount,
       portionLabel: body.grams ? null : row.portionLabel,
+      corrections: [...previous, snapshot].slice(-20),
     };
   }
   await prisma.foodLog.update({ where: { id: row.id }, data });
@@ -269,7 +300,7 @@ trackingRouter.post('/diary/copy', async (req, res) => {
   const rows = await prisma.foodLog.findMany({ where: { userId: u.id, day: body.fromDay, ...(body.mealType ? { mealType: body.mealType } : {}) } });
   if (rows.length === 0) throw notFound('Nothing logged to copy');
   await prisma.foodLog.createMany({
-    data: rows.map(({ id: _id, createdAt: _c, updatedAt: _u, clientId, ...r }) => ({ ...r, day: body.toDay, clientId: `copy:${clientId}:${body.toDay}` })),
+    data: rows.map(({ id: _id, createdAt: _c, updatedAt: _u, corrections: _h, clientId, ...r }) => ({ ...r, day: body.toDay, clientId: `copy:${clientId}:${body.toDay}` })),
     skipDuplicates: true,
   });
   res.json(await diaryFor(u.id, body.toDay));
@@ -293,6 +324,104 @@ trackingRouter.get('/diary/recent', async (req, res) => {
     if (items.length >= 15) break;
   }
   res.json({ items });
+});
+
+/** Favourite foods (starred in the food search) with their household measures, for quick add. */
+trackingRouter.get('/diary/favourites', async (req, res) => {
+  const favs = await prisma.favourite.findMany({ where: { userId: me(req).id, kind: 'FOOD' }, orderBy: { createdAt: 'desc' }, take: 100 });
+  const foods = await prisma.food.findMany({
+    where: { id: { in: favs.map((f) => f.itemId) } },
+    select: {
+      id: true, name: true, category: true, region: true, portionUnit: true, portionSize: true, calories: true, proteinG: true, carbsG: true, fatG: true, fiberG: true,
+      source: true, isEstimate: true, aliases: true,
+      portions: { orderBy: { sortOrder: 'asc' }, select: { id: true, label: true, grams: true } },
+    },
+  });
+  const order = new Map(favs.map((f, i) => [f.itemId, i]));
+  res.json({ items: foods.sort((a, b) => order.get(a.id)! - order.get(b.id)!) });
+});
+
+// ───────── Saved meals (member recipes) ─────────
+
+const savedItem = z
+  .object({ foodId: z.string(), grams: z.number().positive().max(3000).optional(), portionId: z.string().optional(), portionCount: z.number().positive().max(20).optional() })
+  .refine((i) => i.grams || i.portionId, 'Give grams or a measure for each item');
+type SavedItem = z.infer<typeof savedItem>;
+
+async function describeSavedMeal(m: { id: string; name: string; items: unknown; createdAt: Date }) {
+  const items = (Array.isArray(m.items) ? m.items : []) as SavedItem[];
+  const computed = [];
+  const nutrition: Entry[] = [];
+  for (const it of items) {
+    // A food removed from the catalogue is skipped rather than breaking the whole recipe.
+    const n = await computeEntry(it).catch(() => null);
+    if (!n) continue;
+    nutrition.push(n);
+    computed.push({ ...it, name: n.name, quantity: Math.round(n.quantity), portionLabel: n.portionLabel, calories: Math.round(n.calories) });
+  }
+  return { id: m.id, name: m.name, items: computed, totals: roundTotals(sum(nutrition)), createdAt: m.createdAt };
+}
+
+trackingRouter.get('/saved-meals', async (req, res) => {
+  const rows = await prisma.savedMeal.findMany({ where: { userId: me(req).id }, orderBy: { updatedAt: 'desc' }, take: 50 });
+  res.json({ savedMeals: await Promise.all(rows.map(describeSavedMeal)) });
+});
+
+/** Save a recipe from a list of foods, or from what was logged for one meal on one day. */
+trackingRouter.post('/saved-meals', async (req, res) => {
+  const body = parse(
+    z
+      .object({
+        name: z.string().trim().min(1).max(60),
+        items: z.array(savedItem).min(1).max(30).optional(),
+        fromDay: dayString.optional(),
+        mealType: z.enum(MEAL_TYPES).optional(),
+      })
+      .refine((b) => b.items || (b.fromDay && b.mealType), 'Send items, or fromDay with mealType'),
+    req.body,
+  );
+  const u = me(req);
+  if ((await prisma.savedMeal.count({ where: { userId: u.id } })) >= 50) throw conflict('LIMIT_REACHED', 'You can keep up to 50 saved meals. Delete one to add another.');
+  let items: SavedItem[] = body.items ?? [];
+  if (!body.items) {
+    const rows = await prisma.foodLog.findMany({ where: { userId: u.id, day: body.fromDay!, mealType: body.mealType!, foodId: { not: null } }, orderBy: { createdAt: 'asc' } });
+    if (rows.length === 0) throw badRequest('Only foods from the database can be saved. Log some foods in that meal first.');
+    items = [];
+    for (const r of rows) {
+      const portion = r.portionLabel ? await prisma.foodPortion.findFirst({ where: { foodId: r.foodId!, label: r.portionLabel }, select: { id: true } }) : null;
+      items.push(portion && r.portionCount ? { foodId: r.foodId!, portionId: portion.id, portionCount: r.portionCount } : { foodId: r.foodId!, grams: Math.round(r.quantity) });
+    }
+  }
+  for (const it of items) await computeEntry(it); // validates every food and measure
+  const saved = await prisma.savedMeal.create({ data: { userId: u.id, name: body.name, items } });
+  res.status(201).json({ savedMeal: await describeSavedMeal(saved) });
+});
+
+trackingRouter.delete('/saved-meals/:id', async (req, res) => {
+  const u = me(req);
+  const row = await prisma.savedMeal.findUnique({ where: { id: String(req.params.id) } });
+  if (!row || row.userId !== u.id) throw notFound('Saved meal not found');
+  await prisma.savedMeal.delete({ where: { id: row.id } });
+  res.json({ removed: true });
+});
+
+/** Log every item of a saved meal in one go. Retrying with the same clientId never duplicates. */
+trackingRouter.post('/saved-meals/:id/log', async (req, res) => {
+  const body = parse(z.object({ clientId: z.string().min(8).max(64), day: dayString, mealType: z.enum(MEAL_TYPES) }), req.body);
+  const u = me(req);
+  assertWritableDay(body.day);
+  const row = await prisma.savedMeal.findUnique({ where: { id: String(req.params.id) } });
+  if (!row || row.userId !== u.id) throw notFound('Saved meal not found');
+  const items = (Array.isArray(row.items) ? row.items : []) as SavedItem[];
+  const data = [];
+  for (const [i, it] of items.entries()) {
+    const n = await computeEntry(it).catch(() => null);
+    if (n) data.push({ userId: u.id, clientId: `${body.clientId}:${i}`, day: body.day, mealType: body.mealType, ...n });
+  }
+  if (data.length === 0) throw badRequest('None of the foods in this saved meal are available any more');
+  await prisma.foodLog.createMany({ data, skipDuplicates: true });
+  await prisma.savedMeal.update({ where: { id: row.id }, data: { updatedAt: new Date() } });
+  res.status(201).json(await diaryFor(u.id, body.day));
 });
 
 /** Daily totals for charts. Free: up to 7 days; Premium: up to 90. */
@@ -405,14 +534,16 @@ trackingRouter.get('/steps', async (req, res) => {
 trackingRouter.get('/tracking/today', async (req, res) => {
   const { day } = parse(z.object({ day: dayString }), req.query);
   const u = me(req);
-  const [diary, water, step] = await Promise.all([
+  const [diary, water, step, activity] = await Promise.all([
     diaryFor(u.id, day),
     waterFor(u.id, day),
     prisma.stepDay.findUnique({ where: { userId_day: { userId: u.id, day } } }),
+    activityFor(u.id, day),
   ]);
   res.json({
     day,
     nutrition: { totals: diary.totals, targets: diary.targets },
+    activity,
     water: { totalMl: water.totalMl, goalMl: water.goalMl },
     steps: { steps: step?.steps ?? 0, goal: diary.targets.steps, source: step?.source ?? null },
   });

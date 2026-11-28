@@ -1,7 +1,7 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Platform, Text as RNText, View } from 'react-native';
-import { api, ApiError, Banner, Button, Card, Joined, Loader, numberStyle, PressableScale, Row, Screen, Text, colors, useApi } from '@gym/ui';
+import { api, ApiError, Banner, Button, Card, Input, Joined, Loader, numberStyle, PressableScale, Row, Screen, Text, colors, useApi } from '@gym/ui';
 import { MacroBar } from '../../components/MacroBar';
 import { Ring } from '../../components/Ring';
 import { DaySwitcher } from '../../components/DaySwitcher';
@@ -13,9 +13,23 @@ export default function NutritionDiary() {
   const params = useLocalSearchParams<{ day?: string }>();
   const [day, setDay] = useState(params.day ?? localDay());
   const { data, error, reload, setData } = useApi<Diary>(`/me/diary?day=${day}`);
-  const [msg, setMsg] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'error' | 'info' | 'success'; text: string } | null>(null);
+  const [saving, setSaving] = useState<{ mealType: MealType; name: string; busy?: boolean } | null>(null);
   useFocusEffect(useCallback(() => void reload(), [reload]));
   const isToday = day === localDay();
+
+  async function saveMeal() {
+    if (!saving) return;
+    setSaving({ ...saving, busy: true });
+    try {
+      await api('/me/saved-meals', { body: { name: saving.name.trim(), fromDay: day, mealType: saving.mealType } });
+      setMsg({ tone: 'success', text: `Saved “${saving.name.trim()}”. Find it under My meals when you add food.` });
+      setSaving(null);
+    } catch (err) {
+      setMsg({ tone: 'error', text: (err as Error).message });
+      setSaving({ ...saving, busy: false });
+    }
+  }
 
   async function remove(e: DiaryEntry) {
     const run = async () => {
@@ -86,7 +100,19 @@ export default function NutritionDiary() {
         </Card>
       </Joined>
 
-      {msg && <Banner tone={msg.tone === 'error' ? 'error' : 'info'} text={msg.text} />}
+      {data.activity && (data.activity.workoutKcal > 0 || data.activity.stepsKcal > 0) && (
+        <Card tone="accent" style={{ gap: 4 }}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text variant="label">Activity · estimate</Text>
+            <Text style={{ fontWeight: '600' }}>≈ {fmt(data.activity.workoutKcal + data.activity.stepsKcal)} kcal</Text>
+          </Row>
+          <Text variant="caption">
+            Workouts ≈ {fmt(data.activity.workoutKcal)} · Steps ≈ {fmt(data.activity.stepsKcal)}. {data.activity.note}
+          </Text>
+        </Card>
+      )}
+
+      {msg && <Banner tone={msg.tone} text={msg.text} />}
 
       {MEAL_ORDER.map((t) => {
         const meal = data.meals[t];
@@ -110,6 +136,7 @@ export default function NutritionDiary() {
                     <Text numberOfLines={1} style={{ fontWeight: '500' }}>{e.name}</Text>
                     <Text variant="caption">
                       {e.unit === 'entry' ? 'Custom' : e.portionLabel && e.portionCount ? `${+e.portionCount.toFixed(2)} × ${e.portionLabel} (${Math.round(e.quantity)} g)` : `${+e.quantity.toFixed(1)} ${e.unit === 'serving' ? (e.quantity === 1 ? 'serving' : 'servings') : 'g'}`} · P {Math.round(e.proteinG)} · C {Math.round(e.carbsG)} · F {Math.round(e.fatG)}
+                      {e.edited && e.corrections?.length ? ` · edited (was ${fmt(e.corrections[0].calories)} kcal)` : ''}
                     </Text>
                   </View>
                   <Text style={{ fontWeight: '600' }}>{fmt(e.calories)}</Text>
@@ -124,7 +151,19 @@ export default function NutritionDiary() {
               {meal.entries.length === 0 && (
                 <Button title="Copy yesterday" variant="secondary" compact onPress={() => copyYesterday(t)} style={{ flex: 1 }} />
               )}
+              {meal.entries.some((e) => e.kind === 'food') && saving?.mealType !== t && (
+                <Button title="Save as my meal" variant="secondary" compact onPress={() => setSaving({ mealType: t, name: `My ${MEAL_LABEL[t].toLowerCase()}` })} style={{ flex: 1 }} />
+              )}
             </Row>
+            {saving?.mealType === t && (
+              <View style={{ gap: 8 }}>
+                <Input label="Name this meal" value={saving.name} onChangeText={(name) => setSaving({ ...saving, name })} maxLength={60} autoFocus />
+                <Row style={{ flexWrap: 'nowrap' }}>
+                  <Button title="Save" compact loading={saving.busy} disabled={!saving.name.trim()} onPress={saveMeal} style={{ flex: 1 }} />
+                  <Button title="Cancel" variant="ghost" compact onPress={() => setSaving(null)} style={{ flex: 1 }} />
+                </Row>
+              </View>
+            )}
           </Card>
         );
       })}

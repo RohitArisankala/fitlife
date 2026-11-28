@@ -28,6 +28,16 @@ export interface DiaryEntry extends Totals {
   portionLabel: string | null;
   portionCount: number | null;
   kind: 'food' | 'meal' | 'custom';
+  edited?: boolean;
+  corrections?: Array<{ at: string; quantity: number; unit: string; portionLabel: string | null; portionCount: number | null; calories: number }>;
+}
+/** Estimated energy used by activity: shown beside intake, never added to the budget. */
+export interface Activity {
+  workoutKcal: number;
+  stepsKcal: number;
+  workouts: number;
+  isEstimate: true;
+  note: string;
 }
 export interface Diary {
   day: string;
@@ -35,10 +45,12 @@ export interface Diary {
   totals: Totals;
   targets: Targets;
   remaining: { calories: number };
+  activity?: Activity;
 }
 export interface TodayTracking {
   day: string;
   nutrition: { totals: Totals; targets: Targets };
+  activity?: Activity;
   water: { totalMl: number; goalMl: number };
   steps: { steps: number; goal: number; source: string | null };
 }

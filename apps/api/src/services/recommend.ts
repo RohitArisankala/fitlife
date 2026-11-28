@@ -30,7 +30,7 @@ export async function recommendForMood(userId: string, mood: string | null) {
     },
     orderBy: { durationMin: 'desc' },
     take: 3,
-    select: { id: true, slug: true, title: true, durationMin: true, category: true, access: true, impact: true },
+    select: { id: true, slug: true, title: true, durationMin: true, category: true, access: true, impact: true, difficulty: true, location: true },
   });
 
   const reasons: string[] = [];

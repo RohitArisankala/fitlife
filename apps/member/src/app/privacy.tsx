@@ -4,7 +4,8 @@ import { Alert, Platform, Switch, View } from 'react-native';
 import { api, Banner, Button, Card, Loader, Row, Screen, Text, spacing, useApi, useAuth } from '@gym/ui';
 
 const PURPOSES: Array<[string, string, string]> = [
-  ['HEALTH_DATA', 'Use my health details', 'Height, weight, injuries and dietary needs to tailor your plan.'],
+  ['HEALTH_DATA', 'Use my health details', 'Height, weight, body measurements, injuries and dietary needs to tailor your plan.'],
+  ['AI_PERSONALIZATION', 'Let the AI coach use my profile', 'Goals, level, equipment and recent workouts (plus allergies and injuries if health details are on). Never your name or contact details.'],
   ['TRAINER_ACCESS', 'Share progress with my trainer', 'Only your assigned trainer, only while coaching is active.'],
   ['COMMUNITY_SHARING', 'Allow community sharing', 'Nothing is posted unless you choose to share it.'],
   ['PROGRESS_PHOTOS', 'Store progress photos', 'Private by default.'],

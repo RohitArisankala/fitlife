@@ -21,6 +21,8 @@ import { addDays, badRequest, conflict, forbidden, json, notFound, parse } from 
 import { transitionApplication } from '../services/applications';
 import { refundOrder, runLifecycle } from '../services/billing';
 import { getEntitlement } from '../services/entitlement';
+import { estimateCostUsd } from '../services/coach/coach';
+import { env } from '../env';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireStaff);
@@ -621,4 +623,100 @@ adminRouter.post('/jobs/lifecycle', requirePermission('users.manage'), async (re
   const result = await runLifecycle();
   await audit('job.lifecycle_run', { kind: 'Job', id: 'lifecycle' }, me(req).id, result);
   res.json({ result });
+});
+
+// ───────── AI coach safety & cost (PRD §05, §10) ─────────
+
+adminRouter.get('/ai/overview', requirePermission('moderation.manage'), async (_req, res) => {
+  const since30 = addDays(new Date(), -30);
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const [byModel30, byModelToday, members, replies, fallbacks, escalated, filtered, openReports, events] = await Promise.all([
+    prisma.aiMessage.groupBy({ by: ['model'], where: { role: 'assistant', createdAt: { gte: since30 } }, _sum: { inputTokens: true, outputTokens: true, cacheReadTokens: true }, _count: true }),
+    prisma.aiMessage.groupBy({ by: ['model'], where: { role: 'assistant', createdAt: { gte: today } }, _sum: { inputTokens: true, outputTokens: true, cacheReadTokens: true } }),
+    prisma.aiConversation.findMany({ where: { updatedAt: { gte: since30 } }, distinct: ['userId'], select: { userId: true } }),
+    prisma.aiMessage.count({ where: { role: 'assistant', createdAt: { gte: since30 } } }),
+    prisma.aiMessage.count({ where: { role: 'assistant', fallback: true, createdAt: { gte: since30 } } }),
+    prisma.aiMessage.count({ where: { role: 'assistant', safety: 'ESCALATED', createdAt: { gte: since30 } } }),
+    prisma.aiMessage.count({ where: { role: 'assistant', safety: 'FILTERED', createdAt: { gte: since30 } } }),
+    prisma.aiFeedback.count({ where: { status: 'OPEN', rating: { in: ['REPORT', 'NOT_HELPFUL'] } } }),
+    prisma.aiPolicyEvent.groupBy({ by: ['kind', 'category'], where: { createdAt: { gte: since30 } }, _count: true }),
+  ]);
+  const cost = (rows: typeof byModelToday) =>
+    rows.reduce((s, r) => s + estimateCostUsd(r.model, { inputTokens: r._sum.inputTokens ?? 0, outputTokens: r._sum.outputTokens ?? 0, cacheReadTokens: r._sum.cacheReadTokens ?? 0 }), 0);
+  res.json({
+    configured: !!env.anthropicApiKey,
+    model: env.aiModel,
+    dailyBudgetUsd: env.aiDailyBudgetUsd,
+    limits: { free: env.aiFreeDailyMessages, premium: env.aiPremiumDailyMessages },
+    last30Days: {
+      replies,
+      members: members.length,
+      fallbacks,
+      escalated,
+      filtered,
+      inputTokens: byModel30.reduce((s, r) => s + (r._sum.inputTokens ?? 0), 0),
+      outputTokens: byModel30.reduce((s, r) => s + (r._sum.outputTokens ?? 0), 0),
+      costUsd: Math.round(cost(byModel30) * 100) / 100,
+    },
+    todayCostUsd: Math.round(cost(byModelToday) * 1000) / 1000,
+    openReports,
+    events: events.map((e) => ({ kind: e.kind, category: e.category, count: e._count })).sort((a, b) => b.count - a.count),
+  });
+});
+
+/** Human review queue: replies members reported or marked unhelpful (they chose to send these). */
+adminRouter.get('/ai/reports', requirePermission('moderation.manage'), async (req, res) => {
+  const q = parse(page.extend({ status: z.enum(['OPEN', 'REVIEWED', 'ACTIONED']).default('OPEN') }), req.query);
+  const rows = await prisma.aiFeedback.findMany({
+    where: { status: q.status, rating: { in: ['REPORT', 'NOT_HELPFUL'] } },
+    orderBy: { createdAt: 'desc' },
+    take: q.take,
+    include: { message: { select: { id: true, content: true, suggestions: true, safety: true, fallback: true, model: true, promptVersion: true, createdAt: true, conversationId: true } } },
+  });
+  const questions = await Promise.all(
+    rows.map((r) =>
+      prisma.aiMessage.findFirst({
+        where: { conversationId: r.message.conversationId, role: 'user', createdAt: { lte: r.message.createdAt } },
+        orderBy: { createdAt: 'desc' },
+        select: { content: true },
+      }),
+    ),
+  );
+  res.json({
+    reports: rows.map((r, i) => ({
+      id: r.id, rating: r.rating, reason: r.reason, comment: r.comment, status: r.status, reviewNote: r.reviewNote, createdAt: r.createdAt,
+      question: questions[i]?.content ?? null,
+      reply: { content: r.message.content, suggestions: r.message.suggestions, safety: r.message.safety, fallback: r.message.fallback, model: r.message.model, promptVersion: r.message.promptVersion },
+    })),
+  });
+});
+
+adminRouter.post('/ai/reports/:id/review', requirePermission('moderation.manage'), async (req, res) => {
+  const body = parse(z.object({ status: z.enum(['REVIEWED', 'ACTIONED']), note: z.string().trim().min(3).max(500) }), req.body);
+  const row = await prisma.aiFeedback.findUnique({ where: { id: String(req.params.id) } });
+  if (!row) throw notFound('Report not found');
+  const updated = await prisma.aiFeedback.update({ where: { id: row.id }, data: { status: body.status, reviewNote: body.note, reviewedById: me(req).id, reviewedAt: new Date() } });
+  await audit('ai.report_reviewed', { kind: 'AiFeedback', id: row.id }, me(req).id, { status: body.status });
+  res.json({ report: { id: updated.id, status: updated.status } });
+});
+
+/** Policy events carry a category only, never the member's words. */
+adminRouter.get('/ai/events', requirePermission('moderation.manage'), async (req, res) => {
+  const q = parse(page.extend({ kind: z.string().max(40).optional(), status: z.enum(['OPEN', 'REVIEWED']).optional() }), req.query);
+  const events = await prisma.aiPolicyEvent.findMany({
+    where: { ...(q.kind ? { kind: q.kind } : {}), ...(q.status ? { status: q.status } : {}) },
+    orderBy: { createdAt: 'desc' },
+    take: q.take,
+    select: { id: true, kind: true, category: true, status: true, createdAt: true },
+  });
+  res.json({ events });
+});
+
+adminRouter.post('/ai/events/:id/review', requirePermission('moderation.manage'), async (req, res) => {
+  const row = await prisma.aiPolicyEvent.findUnique({ where: { id: String(req.params.id) } });
+  if (!row) throw notFound('Event not found');
+  await prisma.aiPolicyEvent.update({ where: { id: row.id }, data: { status: 'REVIEWED' } });
+  await audit('ai.event_reviewed', { kind: 'AiPolicyEvent', id: row.id }, me(req).id, { kind: row.kind });
+  res.json({ reviewed: true });
 });

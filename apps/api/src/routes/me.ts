@@ -4,6 +4,7 @@ import { DIFFICULTIES, GOALS, LOCATIONS, MOODS, type Role } from '@gym/shared';
 import { prisma } from '../db';
 import { audit } from '../lib/audit';
 import { me, requireAuth } from '../lib/auth';
+import { CONSENT_PURPOSES, hasConsent } from '../lib/consent';
 import { json, parse } from '../lib/http';
 import { getEntitlement } from '../services/entitlement';
 import { recommendForMood } from '../services/recommend';
@@ -67,11 +68,6 @@ const profileSchema = z.object({
 
 const HEALTH_FIELDS = ['heightCm', 'weightKg', 'dietaryPreference', 'allergies', 'injuries', 'limitations'] as const;
 
-async function hasConsent(userId: string, purpose: string) {
-  const c = await prisma.consent.findFirst({ where: { userId, purpose }, orderBy: { createdAt: 'desc' } });
-  return c?.granted ?? false;
-}
-
 meRouter.put('/profile', async (req, res) => {
   const u = me(req);
   const body = parse(profileSchema, req.body);
@@ -106,7 +102,7 @@ meRouter.post('/consents', async (req, res) => {
   const u = me(req);
   const body = parse(
     z.object({
-      purpose: z.enum(['HEALTH_DATA', 'TRAINER_ACCESS', 'COMMUNITY_SHARING', 'PROGRESS_PHOTOS', 'MARKETING']),
+      purpose: z.enum(CONSENT_PURPOSES),
       granted: z.boolean(),
     }),
     req.body,
@@ -206,6 +202,10 @@ meRouter.get('/export', async (req, res) => {
       waterLogs: true,
       stepDays: true,
       measurements: true,
+      savedMeals: true,
+      favourites: true,
+      aiConversations: { include: { messages: { select: { role: true, content: true, suggestions: true, safety: true, fallback: true, createdAt: true } } } },
+      aiFeedback: { select: { messageId: true, rating: true, reason: true, comment: true, createdAt: true } },
       orders: { include: { payments: true } },
       subscriptions: true,
       coaching: true,
@@ -226,6 +226,10 @@ meRouter.delete('/', async (req, res) => {
     prisma.measurement.deleteMany({ where: { userId: u.id } }),
     prisma.workoutLog.deleteMany({ where: { userId: u.id } }),
     prisma.favourite.deleteMany({ where: { userId: u.id } }),
+    prisma.savedMeal.deleteMany({ where: { userId: u.id } }),
+    prisma.aiFeedback.deleteMany({ where: { userId: u.id } }),
+    prisma.aiConversation.deleteMany({ where: { userId: u.id } }),
+    prisma.aiPolicyEvent.updateMany({ where: { userId: u.id }, data: { userId: null } }),
     prisma.memberProfile.deleteMany({ where: { userId: u.id } }),
     prisma.subscription.updateMany({ where: { userId: u.id, status: 'ACTIVE' }, data: { status: 'CANCELED', cancelAtPeriodEnd: true } }),
     // Orders and payments are retained for financial record-keeping, detached from identity.

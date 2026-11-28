@@ -5,7 +5,8 @@ import { api, Badge, Banner, Button, Card, Chip, EmptyState, FadeIn, Input, Load
 import { usePaged } from '../../lib/usePaged';
 import { fmt, MEAL_LABEL, type MealType } from '../../lib/tracking';
 
-type Tab = 'foods' | 'meals' | 'recent' | 'custom';
+type Tab = 'foods' | 'favourites' | 'saved' | 'meals' | 'recent' | 'custom';
+const TAB_LABEL: Record<Tab, string> = { foods: 'Foods', favourites: '★ Favourites', saved: 'My meals', meals: 'Recipes', recent: 'Recent', custom: 'Custom' };
 
 interface Portion {
   id: string;
@@ -69,14 +70,26 @@ export default function AddFood() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const clientId = useRef(uid());
+  const favs = useApi<{ items: any[] }>(p.editId ? null : '/me/diary/favourites');
+  const favIds = new Set((favs.data?.items ?? []).map((f) => f.id));
 
   if (p.editId) return <EditAmount {...p} editId={p.editId} />;
 
-  async function add(body: Record<string, unknown>) {
+  async function toggleFavourite(foodId: string) {
+    const on = favIds.has(foodId);
+    try {
+      await api('/catalog/favourites', { method: on ? 'DELETE' : 'POST', body: { kind: 'FOOD', itemId: foodId } });
+      await favs.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function add(body: Record<string, unknown>, path = '/me/diary') {
     setBusy(true);
     setError(null);
     try {
-      await api('/me/diary', { body: { clientId: clientId.current, day: p.day, mealType, ...body } });
+      await api(path, { body: { clientId: clientId.current, day: p.day, mealType, ...body } });
       router.back();
     } catch (e) {
       setError((e as Error).message);
@@ -97,15 +110,31 @@ export default function AddFood() {
     <Screen>
       <Stack.Screen options={{ title: `Add to ${MEAL_LABEL[mealType].toLowerCase()}` }} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-        {(['foods', 'meals', 'recent', 'custom'] as Tab[]).map((t) => (
-          <Chip key={t} label={{ foods: 'Foods', meals: 'Meals', recent: 'Recent', custom: 'Custom' }[t]} selected={tab === t} onPress={() => { setTab(t); setPick(null); }} />
+        {(Object.keys(TAB_LABEL) as Tab[]).map((t) => (
+          <Chip key={t} label={TAB_LABEL[t]} selected={tab === t} onPress={() => { setTab(t); setPick(null); }} />
         ))}
       </ScrollView>
       {error && <Banner tone="error" text={error} />}
       {pick ? (
-        <Amount pick={pick} setPick={setPick} busy={busy} onAdd={() => add(bodyFor(pick))} />
+        <Amount
+          pick={pick}
+          setPick={setPick}
+          busy={busy}
+          onAdd={() => add(bodyFor(pick))}
+          favourite={pick.kind === 'food' ? { on: favIds.has(pick.id), toggle: () => toggleFavourite(pick.id) } : undefined}
+        />
       ) : tab === 'foods' ? (
         <FoodSearch onPick={setPick} />
+      ) : tab === 'favourites' ? (
+        !favs.data ? (
+          <Loader error={favs.error} onRetry={favs.reload} />
+        ) : favs.data.items.length === 0 ? (
+          <EmptyState title="No favourites yet" body="Open any food and tap ☆ Favourite to keep it here for quick adding." />
+        ) : (
+          <FoodList items={favs.data.items} onPick={setPick} />
+        )
+      ) : tab === 'saved' ? (
+        <SavedMeals busy={busy} onLog={(id) => add({}, `/me/saved-meals/${id}/log`)} />
       ) : tab === 'meals' ? (
         <MealSearch onPick={setPick} />
       ) : tab === 'recent' ? (
@@ -122,12 +151,13 @@ export default function AddFood() {
   );
 }
 
-function ResultRow({ title, subtitle, right, onPress, index }: { title: string; subtitle: string; right?: React.ReactNode; onPress: () => void; index: number }) {
+function ResultRow({ title, subtitle, right, onPress, onLongPress, index }: { title: string; subtitle: string; right?: React.ReactNode; onPress: () => void; onLongPress?: () => void; index: number }) {
   return (
     <FadeIn delay={Math.min(index % 30, 10) * 30} distance={8}>
       <PressableScale
         accessibilityRole="button"
         onPress={onPress}
+        onLongPress={onLongPress}
         scaleTo={0.98}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.line, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: colors.canvas }}
       >
@@ -163,7 +193,44 @@ function FoodResults({ q, onPick }: { q: string; onPick: (p: Pick) => void }) {
   if (!list.items.length) return <EmptyState title="No foods found" body="Try a simpler word, or add it as a custom entry." />;
   return (
     <View style={{ gap: 6 }}>
-      {list.items.map((f, i) => {
+      <FoodList items={list.items} onPick={onPick} />
+      {list.hasMore && <Button title="Show more" variant="secondary" compact loading={list.loading} onPress={list.more} />}
+    </View>
+  );
+}
+
+/** Saved meals: the member's own groups of foods, logged in one tap (long-press to delete). */
+function SavedMeals({ onLog, busy }: { onLog: (id: string) => void; busy: boolean }) {
+  const { data, error, reload } = useApi<{ savedMeals: any[] }>('/me/saved-meals');
+  async function remove(id: string) {
+    await api(`/me/saved-meals/${id}`, { method: 'DELETE' }).catch(() => undefined);
+    await reload();
+  }
+  if (!data) return <Loader error={error} onRetry={reload} />;
+  if (!data.savedMeals.length)
+    return <EmptyState title="No saved meals yet" body="In the food diary, tap “Save as my meal” under any meal to reuse it here in one tap." />;
+  return (
+    <View style={{ gap: 6 }}>
+      {data.savedMeals.map((m, i) => (
+        <ResultRow
+          key={m.id}
+          index={i}
+          title={m.name}
+          subtitle={`${m.items.map((x: any) => (x.portionLabel ? `${nice(x.portionCount)} ${x.portionLabel} ${x.name}` : `${x.quantity} g ${x.name}`)).join(', ')} · ${fmt(m.totals.calories)} kcal`}
+          right={busy ? undefined : <Badge label="Log all" />}
+          onPress={() => !busy && onLog(m.id)}
+          onLongPress={() => remove(m.id)}
+        />
+      ))}
+      <Text variant="caption" style={{ textAlign: 'center' }}>Long-press a saved meal to delete it.</Text>
+    </View>
+  );
+}
+
+function FoodList({ items, onPick }: { items: any[]; onPick: (p: Pick) => void }) {
+  return (
+    <View style={{ gap: 6 }}>
+      {items.map((f, i) => {
         const first: Portion | undefined = f.portions?.[0];
         const per = first ? `1 ${first.label} (${Math.round(first.grams)} g) = ${fmt((f.calories * first.grams) / 100)} kcal` : `${Math.round(f.calories)} kcal per 100 g`;
         return (
@@ -191,7 +258,6 @@ function FoodResults({ q, onPick }: { q: string; onPick: (p: Pick) => void }) {
           />
         );
       })}
-      {list.hasMore && <Button title="Show more" variant="secondary" compact loading={list.loading} onPress={list.more} />}
     </View>
   );
 }
@@ -279,7 +345,9 @@ function Stepper({ value, onChange, step = 0.5 }: { value: number; onChange: (n:
 }
 
 /** Choose a household measure (roti, katori, cup…) or grams, with a live preview (the server recalculates on save). */
-function Amount({ pick, setPick, onAdd, busy }: { pick: Pick; setPick: (p: Pick | null) => void; onAdd: () => void; busy: boolean }) {
+function Amount({
+  pick, setPick, onAdd, busy, favourite,
+}: { pick: Pick; setPick: (p: Pick | null) => void; onAdd: () => void; busy: boolean; favourite?: { on: boolean; toggle: () => void } }) {
   const isFood = pick.kind === 'food';
   const grams = gramsOf(pick);
   const factor = isFood ? grams / 100 : pick.amount;
@@ -288,7 +356,20 @@ function Amount({ pick, setPick, onAdd, busy }: { pick: Pick; setPick: (p: Pick 
 
   return (
     <Card>
-      <Text variant="heading">{pick.name}</Text>
+      <Row style={{ flexWrap: 'nowrap', justifyContent: 'space-between' }}>
+        <Text variant="heading" style={{ flex: 1 }}>{pick.name}</Text>
+        {favourite && (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={favourite.on ? 'Remove from favourites' : 'Add to favourites'}
+            onPress={favourite.toggle}
+            scaleTo={0.85}
+            style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+          >
+            <Text style={{ fontSize: 15 }}>{favourite.on ? '★ Favourite' : '☆ Favourite'}</Text>
+          </PressableScale>
+        )}
+      </Row>
 
       {isFood && (
         <>

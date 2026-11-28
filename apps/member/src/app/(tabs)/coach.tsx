@@ -1,18 +1,28 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
-import { Badge, Banner, Button, Card, Joined, ListItem, Loader, Screen, Text, TopBar, useApi } from '@gym/ui';
+import { Badge, Banner, Button, Card, Joined, ListItem, Loader, Row, Screen, Text, TopBar, useApi } from '@gym/ui';
 import { WORDMARK } from '../../lib/format';
 
 /**
- * Coach tab (PRD §02/§05/§06). Phase 1 shows coaching status and reviewed recommendations.
- * The AI assistant, in-app chat and video sessions arrive in phases 2 and 4.
+ * Coach tab (PRD §02/§05/§06): the AI coach, reviewed picks and human coaching status.
+ * In-app chat with a trainer and video sessions arrive with Phase 4.
  */
 export default function Coach() {
   const today = useApi<any>('/me/today');
-  useFocusEffect(useCallback(() => void today.reload(), [today.reload]));
+  const convos = useApi<{ conversations: Array<{ id: string; title: string | null; updatedAt: string }> }>('/me/coach/conversations');
+  const status = useApi<{ usage: { remaining: number; limit: number; premium: boolean } }>('/me/coach/status');
+  useFocusEffect(
+    useCallback(() => {
+      void today.reload();
+      void convos.reload();
+      void status.reload();
+    }, [today.reload, convos.reload, status.reload]),
+  );
   if (!today.data) return <Loader error={today.error} onRetry={today.reload} />;
   const { entitlement, coaching, recommendation } = today.data;
   const picks: any[] = recommendation.workouts.slice(0, 2);
+  const recent = convos.data?.conversations.slice(0, 4) ?? [];
+  const usage = status.data?.usage;
 
   return (
     <Screen safeTop tabBarSpace>
@@ -22,13 +32,24 @@ export default function Coach() {
           <Text variant="display">Guidance,{'\n'}when you want it.</Text>
         </Card>
         <Card>
-          <Badge label="Coming soon" tone="accent" />
-          <Text style={{ fontWeight: '500' }}>AI fitness coach</Text>
-          <Text variant="caption">
-            Ask about exercises, swaps and meal ideas. Suggestions will always be labelled as AI and never replace medical advice.
-          </Text>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Badge label="AI coach" tone="accent" />
+            {usage && <Text variant="caption">{usage.remaining} of {usage.limit} messages left today</Text>}
+          </Row>
+          <Text style={{ fontWeight: '500' }}>Ask about workouts, form, swaps and meals</Text>
+          <Text variant="caption">Answers are labelled as AI, use reviewed workouts and meals, and never replace medical advice.</Text>
+          <Button title="Ask the coach" onPress={() => router.push('/coach')} />
         </Card>
       </Joined>
+
+      {recent.length > 0 && (
+        <Card tone="light">
+          <Text variant="label">Recent conversations</Text>
+          {recent.map((c, i) => (
+            <ListItem key={c.id} title={c.title ?? 'Conversation'} subtitle={new Date(c.updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} last={i === recent.length - 1} onPress={() => router.push({ pathname: '/coach', params: { id: c.id } })} />
+          ))}
+        </Card>
+      )}
 
       <Card tone="light">
         <Text variant="label">Reviewed picks for today</Text>

@@ -42,6 +42,8 @@ export default function RootLayout() {
         <Stack.Screen name="steps" options={{ title: 'Steps' }} />
         <Stack.Screen name="targets" options={{ title: 'Daily targets' }} />
         <Stack.Screen name="privacy" options={{ title: 'Privacy & data' }} />
+        <Stack.Screen name="body" options={{ title: 'Body & measurements' }} />
+        <Stack.Screen name="coach" options={{ title: 'AI coach' }} />
       </Stack>
       <AuthGuard />
     </AuthProvider>

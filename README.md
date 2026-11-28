@@ -49,6 +49,9 @@ The API runs at **https://fitlife-iolh.onrender.com** (Render free plan, Docker,
   - empty the allowlist;
   - set `ALLOW_MOCK_PAYMENTS=false` and connect a real payment provider.
 - **Free plan:** the service sleeps after 15 minutes idle, so the first request after a pause takes about a minute.
+- **AI coach:** add `ANTHROPIC_API_KEY` to switch it on (model `claude-opus-5-5`, override with `AI_COACH_MODEL`). Without a key, members get reviewed library picks with a clear "not switched on" note. Optional limits:
+  - `AI_DAILY_BUDGET_USD` (default 5): estimated spend per day before the coach falls back to library picks;
+  - `AI_FREE_DAILY_MESSAGES` (default 5) and `AI_PREMIUM_DAILY_MESSAGES` (default 50): fair-use messages per member per 24 hours.
 
 **Database connections:** set the hosted API's `DATABASE_URL` to Supabase's *transaction* pooler (port `6543`, plus `&pgbouncer=true`). The session pooler (`5432`) allows only 15 clients in total, which the hosted API, a local API and test runs can exhaust. Keep `5432` in your local `apps/api/.env`, because `prisma db push` and the import scripts need the session pooler.
 
@@ -128,8 +131,26 @@ Tests need the database connection in `apps/api/.env` (or a separate `TEST_DATAB
   - role-based access with separation of duties (only Finance can refund).
 - §11 Every core data entity exists in `apps/api/prisma/schema.prisma`, including chat, communities, reports, ledger, payouts and commission. All timestamps are stored in UTC.
 
+**Built in Phase 2 (fitness tools)**
+- §03 Workout player: swap an exercise for its easier option, log reps and added weight per exercise, skip; details are saved with the session.
+- §04 Nutrition and tracking:
+  - food diary with calories and macros, 7,400+ foods with household measures, water and steps;
+  - favourite foods, saved meals logged in one tap, copy previous meals;
+  - correction history on edited entries;
+  - activity shown as a separate estimate, never added to the food budget;
+  - weekly and (Premium) monthly nutrition trends.
+- §04 Body measurements: weight, height, waist, chest, hips, arms and body-fat estimates with unit, date and method; trend charts; BMI with context (Asia-Pacific cut-offs 23/25, neutral wording, not categorised for under-18s). Recorded only with health-data consent.
+- §04 Progress: streaks, eight-week consistency against the weekly goal, and habit milestones (never weight-loss milestones).
+- §05 AI coach (`apps/api/src/services/coach`):
+  - server-side model access; replies are labelled as AI and suggest only reviewed catalogue items, with Open / Add to diary actions (diary adds are confirmed first);
+  - profile context only with the member's AI personalisation consent, and never names, contact or payment details;
+  - safety screens before and after the model: urgent symptoms, self-harm and disordered eating get a fixed referral (Tele-MANAS 14416, emergency 112) without calling the model; pain, pregnancy, conditions and extreme diets are answered cautiously with a professional referral; unsafe replies are replaced;
+  - fair-use limits (Free 5/day, Premium 50/day), a daily spend budget, token and cost tracking;
+  - catalogue fallback with a retry state when the AI is unavailable;
+  - member feedback and reports go to a human review queue (admin console → AI coach). Policy events store a category only.
+- Not yet built: progress photos (needs the media pipeline), meal plans with budget/cooking-time filters, grocery lists and reminders (needs push notifications).
+
 **Later phases (schema ready, features not built)**
-- Phase 2: food diary and calorie tracking, body measurements, LLM-backed AI coach.
 - Phase 3: earnings ledger and payouts, session calendar.
 - Phase 4: in-app chat and WebRTC video (e.g. LiveKit), communities and moderation, 60-day challenges.
 - Media: video upload/streaming, and real file upload for trainer documents (signed-URL flow is stubbed).

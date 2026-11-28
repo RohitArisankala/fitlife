@@ -41,6 +41,14 @@ export const env = {
    * 16 characters; shorter values are treated as unset so console sign-in stays disabled.
    */
   staffAccessKey: (process.env.STAFF_ACCESS_KEY ?? '').length >= 16 ? (process.env.STAFF_ACCESS_KEY as string) : '',
+  /** AI coach (PRD §05). Without a key the coach answers from reviewed catalogue picks instead. */
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? '',
+  aiModel: process.env.AI_COACH_MODEL || 'claude-opus-5-5',
+  /** Spending guard: once today's estimated model spend reaches this, the coach falls back to catalogue picks. */
+  aiDailyBudgetUsd: Number(process.env.AI_DAILY_BUDGET_USD ?? 5),
+  /** Fair-use limits per member per 24 hours (PRD §01: "reasonable AI usage safeguards"). */
+  aiFreeDailyMessages: Number(process.env.AI_FREE_DAILY_MESSAGES ?? 5),
+  aiPremiumDailyMessages: Number(process.env.AI_PREMIUM_DAILY_MESSAGES ?? 50),
   /** Hosted test environments only: keep the simulated checkout available. Must be off for a real launch. */
   allowMockPayments: !isProd || process.env.ALLOW_MOCK_PAYMENTS === 'true',
 };

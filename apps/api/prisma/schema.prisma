@@ -45,6 +45,9 @@ model User {
   stepDays         StepDay[]
   measurements     Measurement[]
   favourites       Favourite[]
+  savedMeals       SavedMeal[]
+  aiConversations  AiConversation[]
+  aiFeedback       AiFeedback[]
   memberAssignments Assignment[] @relation("AssignmentMember")
   messages         Message[]
   posts            Post[]
@@ -100,7 +103,7 @@ model Consent {
   id        String   @id @default(cuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /// HEALTH_DATA | TRAINER_ACCESS | COMMUNITY_SHARING | PROGRESS_PHOTOS | MARKETING
+  /// HEALTH_DATA | TRAINER_ACCESS | COMMUNITY_SHARING | PROGRESS_PHOTOS | MARKETING | AI_PERSONALIZATION
   purpose   String
   granted   Boolean
   createdAt DateTime @default(now())
@@ -398,7 +401,7 @@ model Favourite {
   id        String   @id @default(cuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /// WORKOUT | EXERCISE | MEAL | PROGRAMME
+  /// WORKOUT | EXERCISE | MEAL | PROGRAMME | FOOD
   kind      String
   itemId    String
   createdAt DateTime @default(now())
@@ -463,11 +466,27 @@ model FoodLog {
   fiberG    Float    @default(0)
   /// Client-generated id so retries/offline sync never duplicate an entry.
   clientId  String
+  /// Correction history (PRD §04): previous values, newest last: [{at, quantity, unit, portionCount, calories}]
+  corrections Json   @default("[]")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([userId, clientId])
   @@index([userId, day])
+}
+
+/// A member's own recipe: a named group of foods logged together in one tap.
+model SavedMeal {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  /// [{foodId, grams, portionId?, portionCount?}]: nutrition is recomputed from Food on every log.
+  items     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
 }
 
 model WaterLog {
@@ -503,11 +522,103 @@ model Measurement {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// weight | height | waist | chest | hips | arms | body_fat
   kind      String
+  /// As entered, in `unit`.
   value     Float
+  /// kg | lb | cm | in | %
   unit      String
+  /// Metric value (kg, cm or %) so charts and comparisons never mix units.
+  valueMetric Float?
+  /// scale | smart_scale | tape | caliper | estimate | other
   method    String?
+  note      String?
   measuredAt DateTime
+  /// Client-generated id so retries never duplicate an entry.
+  clientId  String?
   createdAt DateTime @default(now())
+
+  @@unique([userId, clientId])
+  @@index([userId, kind, measuredAt])
+}
+
+// ───────────────────────── AI coach (Phase 2) ─────────────────────────
+
+model AiConversation {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String?
+  messages  AiMessage[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model AiMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// user | assistant
+  role           String
+  content        String
+  /// Structured actions offered with an assistant reply: [{type: WORKOUT|MEAL, slug, title, reason}]
+  suggestions    Json           @default("[]")
+  /// Assumptions the coach made, shown to the member (PRD §05).
+  assumptions    Json           @default("[]")
+  /// null | ESCALATED (professional referral) | FILTERED (unsafe output replaced)
+  safety         String?
+  /// True when the reply came from reviewed catalogue picks because the AI was unavailable.
+  fallback       Boolean        @default(false)
+  model          String?
+  promptVersion  String?
+  inputTokens    Int            @default(0)
+  outputTokens   Int            @default(0)
+  cacheReadTokens Int           @default(0)
+  createdAt      DateTime       @default(now())
+  feedback       AiFeedback[]
+
+  @@index([conversationId, createdAt])
+  @@index([role, createdAt])
+}
+
+/// Member feedback on an AI reply; reports go to the human review queue in the admin console.
+model AiFeedback {
+  id          String    @id @default(cuid())
+  messageId   String
+  message     AiMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// HELPFUL | NOT_HELPFUL | REPORT
+  rating      String
+  /// unsafe | incorrect | inappropriate | other
+  reason      String?
+  comment     String?
+  /// OPEN | REVIEWED | ACTIONED
+  status      String    @default("OPEN")
+  reviewedById String?
+  reviewNote  String?
+  reviewedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([messageId, userId])
+  @@index([status, createdAt])
+}
+
+/// Auditable AI policy events with minimal data: a category, never the member's message text.
+model AiPolicyEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  messageId String?
+  /// INPUT_ESCALATED | OUTPUT_FILTERED | RATE_LIMITED | PROVIDER_ERROR | REFUSAL
+  kind      String
+  /// e.g. urgent_symptoms, pregnancy, disordered_eating, extreme_diet, unsafe_load, injury
+  category  String
+  /// OPEN | REVIEWED
+  status    String   @default("OPEN")
+  createdAt DateTime @default(now())
+
+  @@index([kind, createdAt])
+  @@index([status, createdAt])
 }
 
 // ───────────────────────── Commerce ─────────────────────────

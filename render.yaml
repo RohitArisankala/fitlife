@@ -32,3 +32,9 @@ services:
         generateValue: true
       - key: PAYMENT_WEBHOOK_SECRET
         generateValue: true
+      # AI coach. Without a key the coach answers with reviewed library picks instead.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # Optional: estimated model spend per day (USD) before the coach falls back to library picks.
+      - key: AI_DAILY_BUDGET_USD
+        value: "5"

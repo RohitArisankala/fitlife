@@ -30,10 +30,15 @@ export default function Player() {
   const [effort, setEffort] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** What the member actually did per exercise: reps, added weight, a swap, or a skip. */
+  const [log, setLog] = useState<Record<number, { reps?: number; weightKg?: number; swappedTo?: string; skipped?: boolean }>>({});
   const clientId = useRef(uid());
 
   const exercises: any[] = data?.workout.exercises ?? [];
   const current = exercises[index];
+  const entry = log[index] ?? {};
+  const setEntry = (patch: (typeof log)[number]) => setLog((l) => ({ ...l, [index]: { ...l[index], ...patch } }));
+  const shownName = entry.swappedTo ?? current?.name;
   const timed = phase === 'rest' || !!current?.durationSec;
 
   // One ticker drives both the total clock and any countdown.
@@ -110,6 +115,16 @@ export default function Player() {
           completedAt: new Date().toISOString(),
           durationSec: elapsed,
           ...(effort ? { perceivedEffort: effort } : {}),
+          details: exercises.map((e, i) => ({
+            exerciseId: e.id,
+            name: e.name,
+            sets: e.sets ?? 1,
+            ...(e.durationSec ? { durationSec: e.durationSec } : { reps: log[i]?.reps ?? e.reps ?? null }),
+            ...(log[i]?.weightKg ? { weightKg: log[i]!.weightKg } : {}),
+            ...(log[i]?.swappedTo ? { swappedTo: log[i]!.swappedTo } : {}),
+            completed: !log[i]?.skipped && i <= index,
+            ...(log[i]?.skipped ? { skipped: true } : {}),
+          })),
         },
       });
       router.replace('/(tabs)/progress');
@@ -187,7 +202,7 @@ export default function Player() {
             </View>
             <View style={{ flex: 1 }}>
               <Stat label={current.durationSec ? 'Hold' : 'Reps'}>
-                <RNText style={numberStyle}>{current.durationSec ? `${current.durationSec}s` : current.reps ?? '—'}</RNText>
+                <RNText style={numberStyle}>{current.durationSec ? `${current.durationSec}s` : entry.reps ?? current.reps ?? '—'}</RNText>
               </Stat>
             </View>
             <View style={{ flex: 1 }}>
@@ -215,11 +230,24 @@ export default function Player() {
       >
         <Text variant="label">{phase === 'rest' ? 'Rest' : 'Now'}</Text>
         <Text variant="display" style={{ textAlign: 'center' }}>
-          {phase === 'rest' ? `Up next: ${exercises[index + 1]?.name}` : current.name}
+          {phase === 'rest' ? `Up next: ${log[index + 1]?.swappedTo ?? exercises[index + 1]?.name}` : shownName}
         </Text>
-        {phase === 'work' && <Text muted style={{ textAlign: 'center' }}>{current.instructions}</Text>}
+        {phase === 'work' && !entry.swappedTo && <Text muted style={{ textAlign: 'center' }} numberOfLines={4}>{current.instructions}</Text>}
+        {phase === 'work' && entry.swappedTo && <Text muted style={{ textAlign: 'center' }}>Swapped from {current.name}. Move slowly and stop if anything hurts.</Text>}
         {phase === 'work' && current.alternatives?.length > 0 && (
-          <Text variant="caption" style={{ textAlign: 'center' }}>Easier option: {current.alternatives[0]}</Text>
+          <Row style={{ justifyContent: 'center' }}>
+            {entry.swappedTo ? (
+              <Chip label={`Back to ${current.name}`} onPress={() => setEntry({ swappedTo: undefined })} />
+            ) : (
+              current.alternatives.slice(0, 2).map((alt: string) => <Chip key={alt} label={`Swap: ${alt}`} onPress={() => setEntry({ swappedTo: alt })} />)
+            )}
+          </Row>
+        )}
+        {phase === 'work' && !current.durationSec && (
+          <Row style={{ justifyContent: 'center', gap: 18, marginTop: 4 }}>
+            <Adjust label="Reps done" value={entry.reps ?? Number(current.reps) ?? 0} step={1} min={0} max={200} onChange={(reps) => setEntry({ reps })} />
+            <Adjust label="Added kg" value={entry.weightKg ?? 0} step={2.5} min={0} max={300} onChange={(weightKg) => setEntry({ weightKg })} />
+          </Row>
         )}
         <View style={{ width: 88, height: 88, alignItems: 'center', justifyContent: 'center', marginTop: 8 }}>
           <Animated.View
@@ -255,7 +283,25 @@ export default function Player() {
       </Row>
       <Row style={{ flexWrap: 'nowrap', gap: 6 }}>
         <Button title="Restart" variant="ghost" compact onPress={restart} style={{ flex: 1 }} />
+        {phase === 'work' && (
+          <Button title="Skip" variant="ghost" compact onPress={() => { setEntry({ skipped: true }); advance(); }} style={{ flex: 1 }} />
+        )}
         <Button title="End workout" variant="ghost" compact onPress={() => setPhase('done')} style={{ flex: 1 }} />
+      </Row>
+    </View>
+  );
+}
+
+/** Small − value + control for logging reps and added weight without leaving the player. */
+function Adjust({ label, value, step, min, max, onChange }: { label: string; value: number; step: number; min: number; max: number; onChange: (n: number) => void }) {
+  const v = Number.isFinite(value) ? value : 0;
+  return (
+    <View style={{ alignItems: 'center', gap: 4 }}>
+      <Text variant="caption">{label}</Text>
+      <Row style={{ flexWrap: 'nowrap', gap: 6 }}>
+        <Button title="−" variant="secondary" compact accessibilityLabel={`Less ${label}`} disabled={v <= min} onPress={() => onChange(Math.max(min, +(v - step).toFixed(1)))} style={{ paddingHorizontal: 14 }} />
+        <Text style={{ fontSize: 22, minWidth: 44, textAlign: 'center', fontVariant: ['tabular-nums'] }}>{+v.toFixed(1)}</Text>
+        <Button title="+" variant="secondary" compact accessibilityLabel={`More ${label}`} disabled={v >= max} onPress={() => onChange(Math.min(max, +(v + step).toFixed(1)))} style={{ paddingHorizontal: 14 }} />
       </Row>
     </View>
   );
