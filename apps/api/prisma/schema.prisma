@@ -1,0 +1,821 @@
+// Fitness & coaching platform — data model (PRD §11).
+// PostgreSQL (Supabase). Enum-like fields are strings, with allowed values documented inline and
+// validated in the API layer. Tables live in the schema named by `?schema=` in DATABASE_URL
+// (`app` by default), which Supabase does not expose through its public Data API.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Identity ─────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  email         String?   @unique
+  phone         String?   @unique
+  displayName   String?
+  /// JSON array of roles: MEMBER | TRAINER | ADMIN | SUPPORT | CONTENT_EDITOR | INTERVIEWER | FINANCE | MODERATOR
+  roles         String    @default("[\"MEMBER\"]")
+  /// ACTIVE | SUSPENDED | DELETED
+  status        String    @default("ACTIVE")
+  timezone      String    @default("Asia/Kolkata")
+  language      String    @default("en")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  memberProfile    MemberProfile?
+  trainerProfile   TrainerProfile?
+  application      TrainerApplication?
+  subscriptions    Subscription[]
+  coaching         CoachingPurchase[]
+  overrides        EntitlementOverride[]
+  orders           Order[]
+  enrollments      Enrollment[]
+  consents         Consent[]
+  workoutLogs      WorkoutLog[]
+  moodLogs         MoodLog[]
+  foodLogs         FoodLog[]
+  waterLogs        WaterLog[]
+  stepDays         StepDay[]
+  measurements     Measurement[]
+  favourites       Favourite[]
+  memberAssignments Assignment[] @relation("AssignmentMember")
+  messages         Message[]
+  posts            Post[]
+  reports          Report[]      @relation("Reporter")
+  auditEvents      AuditEvent[]  @relation("AuditActor")
+}
+
+model OtpCode {
+  id         String   @id @default(cuid())
+  identifier String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int      @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([identifier])
+}
+
+model MemberProfile {
+  userId          String   @id
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ageRange        String?
+  dateOfBirth     DateTime?
+  location        String?
+  /// JSON array of goal codes
+  goals           String   @default("[]")
+  experience      String?  // beginner | intermediate | advanced
+  workoutSetting  String?  // home | gym | outdoor | anywhere
+  /// JSON array
+  equipment       String   @default("[]")
+  minutesPerDay   Int?
+  daysPerWeek     Int?
+  // Optional health data, collected only with consent (see Consent).
+  heightCm        Float?
+  weightKg        Float?
+  dietaryPreference String?
+  /// JSON array
+  allergies       String   @default("[]")
+  injuries        String?
+  limitations     String?
+  onboardingCompletedAt DateTime?
+  calorieTarget   Int?
+  proteinTargetG  Int?
+  carbsTargetG    Int?
+  fatTargetG      Int?
+  waterGoalMl     Int?
+  stepGoal        Int?
+  updatedAt       DateTime @updatedAt
+}
+
+model Consent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// HEALTH_DATA | TRAINER_ACCESS | COMMUNITY_SHARING | PROGRESS_PHOTOS | MARKETING
+  purpose   String
+  granted   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([userId, purpose])
+}
+
+// ───────────────────────── Trainers ─────────────────────────
+
+model TrainerProfile {
+  userId              String    @id
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bio                 String?
+  photoUrl            String?
+  location            String?
+  /// JSON arrays
+  languages           String    @default("[]")
+  specialities        String    @default("[]")
+  qualifications      String    @default("[]")
+  yearsExperience     Int?
+  maxActiveClients    Int       @default(20)
+  agreementAcceptedAt DateTime?
+  payoutVerifiedAt    DateTime?
+  updatedAt           DateTime  @updatedAt
+
+  availability   Availability[]
+  assignments    Assignment[]
+  cohorts        Cohort[]
+  ledgerEntries  LedgerEntry[]
+  payouts        Payout[]
+}
+
+model TrainerApplication {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// See packages/shared/src/trainerApplication.ts
+  status      String   @default("REGISTERED")
+  statusReason String?
+  submittedAt DateTime?
+  decidedAt   DateTime?
+  decidedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  documents   VerificationDocument[]
+  interviews  Interview[]
+  history     ApplicationStatusChange[]
+}
+
+model ApplicationStatusChange {
+  id            String   @id @default(cuid())
+  applicationId String
+  application   TrainerApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStatus    String
+  toStatus      String
+  actorId       String
+  note          String?
+  createdAt     DateTime @default(now())
+}
+
+model VerificationDocument {
+  id            String   @id @default(cuid())
+  applicationId String
+  application   TrainerApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  /// CERTIFICATE | IDENTITY | OTHER
+  kind          String
+  fileName      String
+  /// Private object-storage key; served only via signed URLs.
+  storageKey    String
+  /// PENDING | VERIFIED | REJECTED
+  status        String   @default("PENDING")
+  reviewedById  String?
+  createdAt     DateTime @default(now())
+}
+
+model Interview {
+  id            String   @id @default(cuid())
+  applicationId String
+  application   TrainerApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  reviewerId    String?
+  scheduledAt   DateTime
+  durationMin   Int      @default(30)
+  /// SCHEDULED | COMPLETED | CANCELED | NO_SHOW
+  status        String   @default("SCHEDULED")
+  /// In-app video room name (embedded WebRTC; no external links).
+  roomName      String
+  assessment    String?
+  internalNotes String?
+  score         Int?
+  createdAt     DateTime @default(now())
+}
+
+model Availability {
+  id        String @id @default(cuid())
+  trainerId String
+  trainer   TrainerProfile @relation(fields: [trainerId], references: [userId], onDelete: Cascade)
+  /// 0 = Sunday … 6 = Saturday
+  weekday   Int
+  /// Minutes from midnight in the trainer's timezone.
+  startMin  Int
+  endMin    Int
+  capacity  Int    @default(1)
+}
+
+// ───────────────────────── Content ─────────────────────────
+
+model Exercise {
+  id             String   @id @default(cuid())
+  slug           String   @unique
+  name           String
+  videoUrl       String?
+  thumbnailUrl   String?
+  instructions   String
+  sets           Int?
+  reps           Int?
+  durationSec    Int?
+  restSec        Int?
+  targetMuscles  String[] @default([])
+  equipment      String[] @default([])
+  commonMistakes String[] @default([])
+  alternatives   String[] @default([])
+  safetyCues     String[] @default([])
+  /// Exercise category in the source data (strength, stretching, plyometrics…).
+  category       String?
+  /// Where the content came from, for licensing and review (e.g. "free-exercise-db (Unlicense)").
+  source         String?
+  difficulty     String   @default("beginner")
+  impact         String   @default("low")
+  /// FREE | PREMIUM
+  access         String   @default("PREMIUM")
+  /// DRAFT | IN_REVIEW | PUBLISHED | ARCHIVED
+  status         String   @default("DRAFT")
+  reviewedById   String?
+  publishAt      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workouts       WorkoutExercise[]
+
+  @@index([status, access])
+}
+
+model Workout {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  title         String
+  description   String
+  thumbnailUrl  String?
+  category      String
+  goals         String[] @default([])
+  difficulty    String   @default("beginner")
+  durationMin   Int
+  location      String   @default("anywhere")
+  impact        String   @default("low")
+  equipment     String[] @default([])
+  muscleGroups  String[] @default([])
+  accessibility String[] @default([])
+  source        String?
+  access        String   @default("PREMIUM")
+  status        String   @default("DRAFT")
+  reviewedById  String?
+  publishAt     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  exercises     WorkoutExercise[]
+  programmes    ProgrammeWorkout[]
+  logs          WorkoutLog[]
+
+  @@index([status, access])
+  @@index([category])
+  @@index([durationMin])
+}
+
+model WorkoutExercise {
+  id          String  @id @default(cuid())
+  workoutId   String
+  workout     Workout  @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  exerciseId  String
+  exercise    Exercise @relation(fields: [exerciseId], references: [id])
+  position    Int
+  sets        Int?
+  reps        Int?
+  durationSec Int?
+  restSec     Int?
+
+  @@unique([workoutId, position])
+}
+
+model Programme {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  title         String
+  description   String
+  weeks         Int
+  prerequisites String?
+  progression   String?
+  completionCriteria String?
+  difficulty    String   @default("beginner")
+  goal          String?
+  access        String   @default("PREMIUM")
+  status        String   @default("DRAFT")
+  publishAt     DateTime?
+  source        String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  workouts      ProgrammeWorkout[]
+}
+
+model ProgrammeWorkout {
+  id          String    @id @default(cuid())
+  programmeId String
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  workoutId   String?
+  workout     Workout?  @relation(fields: [workoutId], references: [id])
+  week        Int
+  day         Int
+  /// True for scheduled rest days (workoutId null).
+  isRestDay   Boolean   @default(false)
+}
+
+model Food {
+  id          String  @id @default(cuid())
+  name        String
+  region      String?
+  portionUnit String  @default("g")
+  portionSize Float   @default(100)
+  calories    Float
+  proteinG    Float
+  carbsG      Float
+  fatG        Float
+  fiberG      Float?
+  category    String?
+  source      String?
+  /// Flag uncertain nutrition values.
+  isEstimate  Boolean @default(false)
+  /// Other names members search for (chapati, phulka, bhindi…).
+  aliases     String[] @default([])
+  /// Lower-cased name + aliases, used for search.
+  searchText  String  @default("")
+
+  logs        FoodLog[]
+  portions    FoodPortion[]
+
+  @@index([name])
+}
+
+/// Household measure for a food, e.g. "1 roti" = 40 g, "1 katori" = 150 g, "1 cup" = 240 g.
+model FoodPortion {
+  id        String @id
+  foodId    String
+  food      Food   @relation(fields: [foodId], references: [id], onDelete: Cascade)
+  label     String
+  grams     Float
+  sortOrder Int    @default(0)
+
+  @@index([foodId])
+}
+
+model Meal {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  title        String
+  description  String
+  mealType     String   // breakfast | lunch | dinner | snack
+  thumbnailUrl String?
+  calories     Int
+  proteinG     Float
+  carbsG       Float
+  fatG         Float
+  fiberG       Float?
+  cookMinutes  Int?
+  /// vegetarian, vegan, eggetarian, jain…
+  dietary      String[] @default([])
+  allergens    String[] @default([])
+  ingredients  String[] @default([])
+  steps        String[] @default([])
+  /// Where the nutrition values come from (e.g. "USDA FoodData Central SR Legacy").
+  source       String?
+  region       String?
+  isEstimate   Boolean  @default(true)
+  access       String   @default("PREMIUM")
+  status       String   @default("DRAFT")
+  publishAt    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status, access])
+  @@index([mealType])
+}
+
+model Favourite {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// WORKOUT | EXERCISE | MEAL | PROGRAMME
+  kind      String
+  itemId    String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, kind, itemId])
+}
+
+// ───────────────────────── Tracking (Phase 2) ─────────────────────────
+
+model WorkoutLog {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workoutId     String
+  workout       Workout  @relation(fields: [workoutId], references: [id])
+  /// Client-generated id so offline sync on reconnect never duplicates.
+  clientId      String
+  completedAt   DateTime
+  durationSec   Int?
+  perceivedEffort Int?
+  /// JSON per-exercise sets/reps/weights
+  details       String   @default("[]")
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, clientId])
+}
+
+model MoodLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mood      String
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+/// One diary entry. Nutrition is computed on the server from Food (per 100 g) or Meal (per serving);
+/// custom entries store what the member typed.
+model FoodLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Member's local calendar day, YYYY-MM-DD (avoids timezone drift).
+  day       String
+  /// breakfast | lunch | dinner | snack
+  mealType  String
+  foodId    String?
+  food      Food?    @relation(fields: [foodId], references: [id])
+  mealId    String?
+  /// Display name (food/meal title, or the member's own label for custom entries).
+  name      String
+  /// Grams for foods, servings for meals.
+  quantity  Float    @default(1)
+  unit      String   @default("g")
+  /// When logged by household measure: e.g. label "roti" and count 2 (quantity still holds grams).
+  portionLabel String?
+  portionCount Float?
+  calories  Float
+  proteinG  Float    @default(0)
+  carbsG    Float    @default(0)
+  fatG      Float    @default(0)
+  fiberG    Float    @default(0)
+  /// Client-generated id so retries/offline sync never duplicate an entry.
+  clientId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, clientId])
+  @@index([userId, day])
+}
+
+model WaterLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day       String
+  amountMl  Int
+  clientId  String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, clientId])
+  @@index([userId, day])
+}
+
+/// Daily step total. Device sources (Health Connect / HealthKit) overwrite with the latest reading.
+model StepDay {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day       String
+  steps     Int
+  /// health-connect | healthkit | pedometer | manual
+  source    String
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, day])
+}
+
+model Measurement {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// weight | height | waist | chest | hips | arms | body_fat
+  kind      String
+  value     Float
+  unit      String
+  method    String?
+  measuredAt DateTime
+  createdAt DateTime @default(now())
+}
+
+// ───────────────────────── Commerce ─────────────────────────
+
+model Package {
+  id           String   @id @default(cuid())
+  /// PREMIUM_MONTHLY | PT_PACKAGE | GROUP_PACKAGE
+  code         String   @unique
+  name         String
+  pricePaise   Int
+  durationDays Int
+  active       Boolean  @default(true)
+  /// JSON operational rules: session frequency, booking notice, cancellation window, no-show, refunds.
+  rules        String   @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  orders       Order[]
+}
+
+model Order {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id])
+  packageId      String
+  package        Package  @relation(fields: [packageId], references: [id])
+  cohortId       String?
+  amountPaise    Int
+  currency       String   @default("INR")
+  /// PENDING | PAID | FAILED | REFUNDED | CANCELED
+  status         String   @default("PENDING")
+  /// APP_STORE | PLAY_STORE | WEB_PROVIDER | MOCK
+  channel        String   @default("MOCK")
+  /// Client idempotency key — retries never create duplicate orders.
+  idempotencyKey String   @unique
+  /// JSON: member preferences captured at checkout (language, schedule, goals) for trainer matching.
+  metadata       String   @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  payments       Payment[]
+  subscription   Subscription?
+  coaching       CoachingPurchase?
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  orderId         String
+  order           Order    @relation(fields: [orderId], references: [id])
+  /// Provider event id — webhooks are processed at most once.
+  providerEventId String   @unique
+  /// CAPTURED | FAILED | REFUNDED
+  status          String
+  amountPaise     Int
+  receiptNumber   String?  @unique
+  createdAt       DateTime @default(now())
+}
+
+model Subscription {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id])
+  orderId            String   @unique
+  order              Order    @relation(fields: [orderId], references: [id])
+  /// PENDING | ACTIVE | CANCELED | EXPIRED | REFUNDED
+  status             String   @default("ACTIVE")
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// A purchased PT or group package (an "Entitlement" source alongside Subscription).
+model CoachingPurchase {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  orderId   String   @unique
+  order     Order    @relation(fields: [orderId], references: [id])
+  /// PERSONAL | GROUP
+  kind      String
+  /// PENDING | ACTIVE | EXPIRED | REFUNDED | CANCELED
+  status    String   @default("ACTIVE")
+  startsAt  DateTime
+  endsAt    DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignment Assignment?
+}
+
+model EntitlementOverride {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  reason    String
+  grantedById String
+  expiresAt DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+}
+
+// ───────────────────────── Coaching (Phase 3) ─────────────────────────
+
+model Assignment {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      User     @relation("AssignmentMember", fields: [memberId], references: [id])
+  trainerId   String?
+  trainer     TrainerProfile? @relation(fields: [trainerId], references: [userId])
+  coachingId  String   @unique
+  coaching    CoachingPurchase @relation(fields: [coachingId], references: [id])
+  /// AWAITING_TRAINER | OFFERED | ACCEPTED | DECLINED | ENDED
+  status      String   @default("AWAITING_TRAINER")
+  /// Member preferences captured at checkout (JSON).
+  preferences String   @default("{}")
+  offeredAt   DateTime?
+  respondBy   DateTime?
+  acceptedAt  DateTime?
+  endedAt     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Cohort {
+  id            String   @id @default(cuid())
+  name          String
+  trainerId     String?
+  trainer       TrainerProfile? @relation(fields: [trainerId], references: [userId])
+  startsAt      DateTime
+  endsAt        DateTime
+  capacity      Int      @default(10)
+  /// Denormalised counter updated with a conditional UPDATE for atomic capacity checks.
+  enrolledCount Int      @default(0)
+  schedule      String   @default("")
+  sessionMinutes Int     @default(60)
+  /// DRAFT | OPEN | FULL | RUNNING | COMPLETED | CANCELED
+  status        String   @default("OPEN")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  enrollments   Enrollment[]
+  sessions      Session[]
+}
+
+model Enrollment {
+  id        String   @id @default(cuid())
+  cohortId  String
+  cohort    Cohort   @relation(fields: [cohortId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  orderId   String?  @unique
+  /// RESERVED | ACTIVE | WAITLISTED | CANCELED | COMPLETED
+  status    String   @default("RESERVED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cohortId, userId])
+}
+
+model Session {
+  id          String   @id @default(cuid())
+  cohortId    String?
+  cohort      Cohort?  @relation(fields: [cohortId], references: [id])
+  assignmentId String?
+  trainerId   String
+  startsAt    DateTime
+  durationMin Int
+  roomName    String
+  /// SCHEDULED | LIVE | COMPLETED | MISSED | CANCELED
+  status      String   @default("SCHEDULED")
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  attendance  Attendance[]
+}
+
+model Attendance {
+  id        String  @id @default(cuid())
+  sessionId String
+  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  /// PRESENT | ABSENT | LATE
+  status    String
+
+  @@unique([sessionId, userId])
+}
+
+// ───────────────────────── Earnings ─────────────────────────
+
+model Commission {
+  id         String   @id @default(cuid())
+  packageCode String
+  /// Basis points (e.g. 2000 = 20%). Open decision — PRD §13.
+  rateBps    Int
+  effectiveFrom DateTime @default(now())
+}
+
+model LedgerEntry {
+  id          String   @id @default(cuid())
+  trainerId   String
+  trainer     TrainerProfile @relation(fields: [trainerId], references: [userId])
+  /// Unique source reference (order/session) — no double accrual.
+  sourceRef   String   @unique
+  grossPaise  Int
+  commissionPaise Int
+  adjustmentPaise Int  @default(0)
+  taxPaise    Int      @default(0)
+  netPaise    Int
+  /// PENDING | ELIGIBLE | HELD | PAID | FAILED | REVERSED
+  status      String   @default("PENDING")
+  payoutId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Payout {
+  id          String   @id @default(cuid())
+  trainerId   String
+  trainer     TrainerProfile @relation(fields: [trainerId], references: [userId])
+  amountPaise Int
+  /// Idempotency key for provider retries — no double payout.
+  idempotencyKey String @unique
+  /// PENDING | APPROVED | PAID | FAILED
+  status      String   @default("PENDING")
+  approvedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ───────────────────────── Communication (Phase 4) ─────────────────────────
+
+model Conversation {
+  id        String   @id @default(cuid())
+  /// DIRECT | COHORT
+  kind      String
+  assignmentId String?
+  cohortId  String?
+  /// JSON array of participant user ids
+  participants String @default("[]")
+  createdAt DateTime @default(now())
+
+  messages  Message[]
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User     @relation(fields: [senderId], references: [id])
+  body           String
+  mediaKey       String?
+  readAt         DateTime?
+  createdAt      DateTime @default(now())
+}
+
+model Community {
+  id        String   @id @default(cuid())
+  /// MAIN | PROGRAMME | TRAINER
+  kind      String
+  name      String
+  cohortId  String?
+  createdAt DateTime @default(now())
+
+  posts     Post[]
+}
+
+model Post {
+  id          String    @id @default(cuid())
+  communityId String
+  community   Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User      @relation(fields: [authorId], references: [id])
+  body        String
+  mediaKey    String?
+  /// VISIBLE | HIDDEN | REMOVED
+  status      String    @default("VISIBLE")
+  createdAt   DateTime  @default(now())
+}
+
+model Report {
+  id         String   @id @default(cuid())
+  reporterId String
+  reporter   User     @relation("Reporter", fields: [reporterId], references: [id])
+  /// POST | MESSAGE | USER | AI_RESPONSE | SESSION
+  targetKind String
+  targetId   String
+  reason     String
+  /// OPEN | ACTIONED | DISMISSED | APPEALED
+  status     String   @default("OPEN")
+  resolvedById String?
+  createdAt  DateTime @default(now())
+}
+
+// ───────────────────────── Audit ─────────────────────────
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id])
+  action     String
+  targetKind String
+  targetId   String
+  /// Minimal JSON metadata — never store health data or secrets here.
+  meta       String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@index([targetKind, targetId])
+}

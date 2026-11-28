@@ -1,0 +1,48 @@
+import 'dotenv/config';
+
+function required(name: string, fallback?: string): string {
+  const v = process.env[name] ?? fallback;
+  if (!v) throw new Error(`Missing environment variable ${name}`);
+  return v;
+}
+
+const nodeEnv = process.env.NODE_ENV ?? 'development';
+const isProd = nodeEnv === 'production';
+
+if (isProd) {
+  for (const k of ['JWT_SECRET', 'OTP_SECRET', 'PAYMENT_WEBHOOK_SECRET']) {
+    const v = process.env[k];
+    if (!v || v.startsWith('change-me')) throw new Error(`${k} must be set to a strong secret in production`);
+  }
+}
+
+export const env = {
+  nodeEnv,
+  isProd,
+  port: Number(process.env.PORT ?? 4000),
+  jwtSecret: required('JWT_SECRET', isProd ? undefined : 'change-me-dev-only'),
+  otpSecret: required('OTP_SECRET', isProd ? undefined : 'change-me-dev-only'),
+  webhookSecret: required('PAYMENT_WEBHOOK_SECRET', isProd ? undefined : 'change-me-dev-only'),
+  corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:3000,http://localhost:8081')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  /**
+   * Hosted test environments only: identifiers whose sign-in code is shown on screen instead of
+   * being sent (there is no SMS/email sender yet). Comma-separated emails/numbers; "*@domain"
+   * allows a whole test domain. Leave empty for a real launch.
+   */
+  testLoginAllowlist: (process.env.TEST_LOGIN_ALLOWLIST ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
+  /** Hosted test environments only: keep the simulated checkout available. Must be off for a real launch. */
+  allowMockPayments: !isProd || process.env.ALLOW_MOCK_PAYMENTS === 'true',
+};
+
+/** True when this identifier may see its sign-in code on screen. Always true outside production. */
+export function showsCodeOnScreen(identifier: string): boolean {
+  if (!isProd) return true;
+  const id = identifier.toLowerCase();
+  return env.testLoginAllowlist.some((rule) => (rule.startsWith('*@') ? id.endsWith(rule.slice(1)) : rule === id));
+}

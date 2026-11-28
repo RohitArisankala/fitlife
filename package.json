@@ -1,0 +1,23 @@
+{
+  "name": "gym-community",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Fitness & coaching platform: member app, trainer app, admin console and API (Phase 1).",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "api": "npm run dev -w @gym/api",
+    "admin": "npm run dev -w @gym/admin",
+    "member": "npm run start -w @gym/member",
+    "trainer": "npm run start -w @gym/trainer",
+    "db:setup": "npm run db:push -w @gym/api && npm run db:seed -w @gym/api",
+    "test": "npm run test -w @gym/shared && npm run test -w @gym/api",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "overrides": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}
