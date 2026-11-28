@@ -53,6 +53,8 @@ authRouter.post('/otp/verify', async (req, res) => {
       identifier: identifierSchema,
       code: z.string().regex(/^[0-9]{6}$/),
       app: z.enum(['member', 'trainer', 'admin']),
+      /** Production console sign-in only: the team's staff access key (STAFF_ACCESS_KEY). */
+      accessKey: z.string().max(200).optional(),
     }),
     req.body,
   );
@@ -61,6 +63,18 @@ authRouter.post('/otp/verify', async (req, res) => {
     orderBy: { createdAt: 'desc' },
   });
   if (!otp || otp.attempts >= MAX_ATTEMPTS) throw unauthorized('Code expired. Request a new one.');
+
+  // While sign-in codes are shown on screen (test list), anyone could read a staff code. In production
+  // the console therefore also requires the team's staff access key. Wrong keys use up the code's
+  // attempts, so guessing is rate-limited like wrong codes.
+  if (body.app === 'admin' && env.isProd) {
+    if (!env.staffAccessKey) throw forbidden('Console sign-in is disabled until STAFF_ACCESS_KEY is configured on the server.');
+    if (!body.accessKey || !safeEqual(hashOtp('staff-key', body.accessKey), hashOtp('staff-key', env.staffAccessKey))) {
+      await prisma.otpCode.update({ where: { id: otp.id }, data: { attempts: { increment: 1 } } });
+      throw unauthorized('Incorrect code or staff access key');
+    }
+  }
+
   if (!safeEqual(otp.codeHash, hashOtp(body.identifier, body.code))) {
     await prisma.otpCode.update({ where: { id: otp.id }, data: { attempts: { increment: 1 } } });
     throw unauthorized('Incorrect code');

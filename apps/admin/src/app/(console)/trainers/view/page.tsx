@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { APPLICATION_STATUS_LABEL, type ApplicationStatus } from '@gym/shared';
 import { Loading, Notice, Status } from '@/components/ui';
 import { api, date } from '@/lib/api';
@@ -19,8 +19,17 @@ const ACTION_LABEL: Record<string, string> = {
   DEACTIVATED: 'Deactivate',
 };
 
-export default function ApplicationDetail() {
-  const { id } = useParams<{ id: string }>();
+/** Static-site friendly: the application id comes from ?id= instead of a dynamic route segment. */
+export default function ApplicationDetailPage() {
+  return (
+    <Suspense fallback={<div className="empty">Loading…</div>}>
+      <ApplicationDetail />
+    </Suspense>
+  );
+}
+
+function ApplicationDetail() {
+  const id = useSearchParams().get('id') ?? '';
   const { data, error, loading, reload } = useApi<{ application: any }>(`/admin/applications/${id}`);
   const { busy, message, run } = useAction();
   const [action, setAction] = useState<string | null>(null);

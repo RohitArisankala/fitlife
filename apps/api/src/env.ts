@@ -36,6 +36,11 @@ export const env = {
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
+  /**
+   * Required (in production) for admin-console sign-in, in addition to the sign-in code. At least
+   * 16 characters; shorter values are treated as unset so console sign-in stays disabled.
+   */
+  staffAccessKey: (process.env.STAFF_ACCESS_KEY ?? '').length >= 16 ? (process.env.STAFF_ACCESS_KEY as string) : '',
   /** Hosted test environments only: keep the simulated checkout available. Must be off for a real launch. */
   allowMockPayments: !isProd || process.env.ALLOW_MOCK_PAYMENTS === 'true',
 };

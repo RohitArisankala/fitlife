@@ -50,6 +50,19 @@ The API runs at **https://fitlife-iolh.onrender.com** (Render free plan, Docker,
   - set `ALLOW_MOCK_PAYMENTS=false` and connect a real payment provider.
 - **Free plan:** the service sleeps after 15 minutes idle, so the first request after a pause takes about a minute.
 
+**Database connections:** set the hosted API's `DATABASE_URL` to Supabase's *transaction* pooler (port `6543`, plus `&pgbouncer=true`). The session pooler (`5432`) allows only 15 clients in total, which the hosted API, a local API and test runs can exhaust. Keep `5432` in your local `apps/api/.env`, because `prisma db push` and the import scripts need the session pooler.
+
+### Admin console (Render Static Site)
+
+The console is exported as plain static files (`output: 'export'` in `apps/admin/next.config.ts`) and served by a Render Static Site.
+
+- **Build command:** `npm ci --include=dev --workspace @gym/admin --workspace @gym/shared --ignore-scripts && npm run build --workspace @gym/admin`
+- **Publish directory:** `apps/admin/out`
+- **Environment:** `NEXT_PUBLIC_API_URL=https://fitlife-iolh.onrender.com`, `NEXT_PUBLIC_REQUIRE_ACCESS_KEY=true`, `NODE_VERSION=22.14.0`
+- **On the API service:**
+  - `CORS_ORIGINS=<console URL>` so the browser may call the API;
+  - `STAFF_ACCESS_KEY=<long secret>`: in production, console sign-in needs this key as well as the code, because test-list codes are shown on screen. Without it, console sign-in is disabled.
+
 The APKs in `builds/` use the hosted API over HTTPS (`EXPO_PUBLIC_API_URL` in `apps/member/.env` and `apps/trainer/.env`), so they work on any phone with internet. To build against an API on your own PC instead, set that variable to `http://<your-LAN-IP>:4000` and turn `usesCleartextTraffic` back on in each `app.json`.
 
 ## Build Android APKs (local)

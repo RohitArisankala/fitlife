@@ -49,7 +49,7 @@ export default function TrainerApplications() {
               {data.applications.map((a) => (
                 <tr key={a.id}>
                   <td>
-                    <Link href={`/trainers/${a.id}`}><strong>{a.name ?? 'Unnamed applicant'}</strong></Link>
+                    <Link href={`/trainers/view?id=${a.id}`}><strong>{a.name ?? 'Unnamed applicant'}</strong></Link>
                     <div className="muted small">{a.contact}</div>
                   </td>
                   <td><Status value={APPLICATION_STATUS_LABEL[a.status as ApplicationStatus] ?? a.status} /></td>
