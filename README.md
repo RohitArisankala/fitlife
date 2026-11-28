@@ -35,6 +35,23 @@ Seeded console accounts: `admin@gym.test`, `content@gym.test`, `interviewer@gym.
 
 **Payments** use a mock provider in development (`/billing/mock/complete`). Real mobile-store billing and the service payment provider plug into `/billing/checkout` and the idempotent `/webhooks/payments` endpoint.
 
+## Hosted API (Render)
+
+The API runs at **https://fitlife-iolh.onrender.com** (Render free plan, Docker, from the `main` branch of the GitHub repo). Pushing to `main` redeploys it.
+
+- **Image:** `Dockerfile` installs only `apps/api` and `packages/shared`.
+- **Environment, set in the Render dashboard:**
+  - `DATABASE_URL`;
+  - `JWT_SECRET`, `OTP_SECRET`, `PAYMENT_WEBHOOK_SECRET`;
+  - `NODE_ENV=production`, `TEST_LOGIN_ALLOWLIST`, `ALLOW_MOCK_PAYMENTS`.
+- **Sign-in:** only identifiers on `TEST_LOGIN_ALLOWLIST` (e.g. `*@gym.test`) can sign in, and their code is shown on screen. Everyone else is told sign-in isn't available yet. Before a public launch:
+  - connect an SMS/email sender;
+  - empty the allowlist;
+  - set `ALLOW_MOCK_PAYMENTS=false` and connect a real payment provider.
+- **Free plan:** the service sleeps after 15 minutes idle, so the first request after a pause takes about a minute.
+
+The APKs in `builds/` use the hosted API over HTTPS (`EXPO_PUBLIC_API_URL` in `apps/member/.env` and `apps/trainer/.env`), so they work on any phone with internet. To build against an API on your own PC instead, set that variable to `http://<your-LAN-IP>:4000` and turn `usesCleartextTraffic` back on in each `app.json`.
+
 ## Build Android APKs (local)
 
 Test builds are in `builds/` (`FitLife-member.apk`, `FitLife-trainer.apk`): release mode, arm64 phones, signed with the Android debug key. They are for testing on your own devices, not for the Play Store.
