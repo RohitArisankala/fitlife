@@ -17,3 +17,6 @@ builds/
 *.apk
 .claude/settings.local.json
 apps/api/prisma/*.db
+
+# Static export of the admin console (built by Render)
+out/
