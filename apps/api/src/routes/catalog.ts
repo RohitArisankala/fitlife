@@ -101,6 +101,7 @@ catalogRouter.get('/workouts/:slug', async (req, res) => {
     where: { slug: String(req.params.slug), ...published() },
     include: { exercises: { orderBy: { position: 'asc' }, include: { exercise: true } } },
   });
+  if (w) void prisma.appEvent.create({ data: { userId: req.user?.id ?? null, name: 'workout.view', ref: w.id } }).catch(() => undefined);
   if (!w) throw notFound('Workout not found');
   const locked = !canAccessContent(w.access as ContentAccess, ent);
   res.json({

@@ -20,3 +20,7 @@ apps/api/prisma/*.db
 
 # Static export of the admin console (built by Render)
 out/
+
+# Firebase app config (push); kept out of the repo
+google-services.json
+GoogleService-Info.plist

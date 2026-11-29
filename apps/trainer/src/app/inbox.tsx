@@ -14,6 +14,8 @@ export default function InboxScreen() {
   async function open(n: Inbox['notifications'][number]) {
     if (!n.read) await api('/me/notifications/read', { body: { ids: [n.id] } }).catch(() => undefined);
     if (n.link?.startsWith('/session/')) router.push({ pathname: '/session/[id]', params: { id: n.link.split('/')[2] } });
+    else if (n.link?.startsWith('/chat/')) router.push({ pathname: '/chat/[id]', params: { id: n.link.split('/')[2] } });
+    else if (n.link === '/community') router.push('/community');
     else if (n.link === '/calendar') router.push('/(tabs)/calendar');
     else if (n.link === '/members') router.push('/(tabs)/members');
     else if (n.link === '/earnings') router.push('/earnings');

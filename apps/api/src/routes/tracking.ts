@@ -6,6 +6,7 @@ import { me, requireAuth } from '../lib/auth';
 import { dayRe, isoDay, localDay, shiftDay } from '../lib/day';
 import { badRequest, conflict, HttpError, notFound, parse } from '../lib/http';
 import { getEntitlement } from '../services/entitlement';
+import { recordActivity } from '../services/challenges';
 
 /**
  * Daily tracking (PRD §04): food diary with calories and macros, water and steps.
@@ -506,6 +507,9 @@ trackingRouter.put('/steps', async (req, res) => {
     create: { userId: u.id, day: body.day, steps: body.steps, source: body.source },
     update: { steps: body.steps, source: body.source },
   });
+  // Reaching the step goal counts as an active day in challenges.
+  const goal = (await targetsFor(u.id)).steps;
+  if (row.steps >= goal) await recordActivity(u.id, new Date(`${row.day}T12:00:00Z`), 'STEPS', undefined, row.day);
   res.json({ day: row.day, steps: row.steps, source: row.source });
 });
 

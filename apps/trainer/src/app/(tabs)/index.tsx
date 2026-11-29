@@ -28,13 +28,15 @@ export default function Home() {
   const approved = app.data?.application.status === 'APPROVED';
   const cal = useApi<any>(approved ? '/trainer/calendar' : null);
   const inbox = useApi<{ unread: number }>('/me/notifications');
+  const chats = useApi<{ unread: number }>(approved ? '/chat/unread' : null);
   useFocusEffect(
     useCallback(() => {
       void app.reload();
       void dash.reload();
       void cal.reload();
       void inbox.reload();
-    }, [app.reload, dash.reload, cal.reload, inbox.reload]),
+      void chats.reload();
+    }, [app.reload, dash.reload, cal.reload, inbox.reload, chats.reload]),
   );
   if (!app.data || !dash.data) return <Loader error={app.error ?? dash.error} onRetry={app.reload} />;
   const a = app.data.application;
@@ -99,6 +101,8 @@ export default function Home() {
           <Button title="Earnings & payouts" variant="secondary" compact onPress={() => router.push('/earnings')} />
         </Card>
         <ListItem title={`Inbox${inbox.data?.unread ? ` · ${inbox.data.unread} new` : ''}`} subtitle="Bookings, reminders and messages from operations" onPress={() => router.push('/inbox')} />
+        <ListItem title={`Messages${chats.data?.unread ? ` · ${chats.data.unread} new` : ''}`} subtitle="Chats with your members and cohorts" onPress={() => router.push('/chat')} />
+        <ListItem title="Trainer community" subtitle="Coaching updates and cohort spaces" onPress={() => router.push('/community')} />
       </Screen>
     );
   }

@@ -53,6 +53,8 @@ The API runs at **https://fitlife-iolh.onrender.com** (Render free plan, Docker,
   - `AI_DAILY_BUDGET_USD` (default 5): estimated spend per day before the coach falls back to library picks;
   - `AI_FREE_DAILY_MESSAGES` (default 5) and `AI_PREMIUM_DAILY_MESSAGES` (default 50): fair-use messages per member per 24 hours.
 - **In-app video (LiveKit Cloud):** create a project at cloud.livekit.io, then add `LIVEKIT_URL` (the `wss://…livekit.cloud` address), `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`. Without them, rooms say video is not switched on; booking, calendar and everything else still work. The API issues 15-minute join tokens only to the right people inside the session window; nothing is recorded.
+- **Photos (Supabase Storage):** add `SUPABASE_URL` (`https://ddzovaxraujebrwdcffl.supabase.co`) and `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Project Settings → API keys → `service_role`; secret). The private bucket `fitlife-media` (5 MB, JPEG/PNG/WebP) already exists. Without these, photo buttons say uploads are not switched on; text chat and posts still work.
+- **Push notifications (Firebase):** create a Firebase project, add Android apps `com.fitlife.member` and `com.fitlife.trainer`, download each `google-services.json` into `apps/member/` and `apps/trainer/` (kept out of git; `app.config.js` picks them up) and rebuild the APKs. On Render add `FIREBASE_SERVICE_ACCOUNT` (Project settings → Service accounts → Generate new private key; paste the JSON or base64 of it). Without them, the in-app inbox still works.
 - **Trainer earnings:** `EARNINGS_POLICY=PER_SESSION` (provisional default: each completed session earns its share of the package minus commission) or `NONE`. The rule is an open business decision; ledger, holds, payouts and disputes work with either.
 
 **Database connections:** set the hosted API's `DATABASE_URL` to Supabase's *transaction* pooler (port `6543`, plus `&pgbouncer=true`). The session pooler (`5432`) allows only 15 clients in total, which the hosted API, a local API and test runs can exhaust. Keep `5432` in your local `apps/api/.env`, because `prisma db push` and the import scripts need the session pooler.
@@ -162,8 +164,15 @@ Tests need the database connection in `apps/api/.env` (or a separate `TEST_DATAB
 - §11 In-app inbox for reminders (about an hour before sessions), bookings, cancellations, plan updates and payouts. Session wrap-up runs every 10 minutes.
 - Not yet built: push notifications (the inbox is ready for them), a real payout provider (RazorpayX), and in-app chat (Phase 4).
 
-**Later phases (schema ready, features not built)**
-- Phase 4: in-app chat, communities and moderation, 60-day challenges.
+**Built in Phase 4 (engagement)**
+- §09 Chat: one-to-one for the assigned member and trainer, and a chat per cohort (the trainer can switch it to announcements only). Text and photos, sent/delivered/read ticks, push for new messages. Access always follows the current coaching relationship: a substituted trainer loses access immediately and the new trainer starts a fresh thread. Phone numbers, emails, social handles, payment IDs and outside links are blocked; blocking and reporting from any message.
+- §09 Communities: the main community (free members read, cheer and share earned achievement cards; Premium and coached members post and comment), private programme spaces (posting ends with membership) and a trainer community. Posts with up to 4 photos, comments, cheers, guidelines, reporting.
+- §09/§10 Moderation: review queue grouped by item (three reports hide a post until reviewed), remove/warn/restrict (no posting, no messages, community suspension) with the reason sent to the author, appeals reviewed by another moderator, restrictions list, everything audited. Moderators see only the reported message, never whole private chats.
+- §09 60-day challenges: published rules; an active day is a workout, the step goal or a check-in; opt-in consistency leaderboard; finishers get a badge and free Premium days automatically (via an entitlement override). Weight is never used.
+- Photos in private Supabase Storage (one-time upload links, checked type and size, short-lived view links, deleted with the account).
+- Push notifications via Firebase Cloud Messaging for every inbox notice and new messages.
+- §10 Analytics: activation, free-to-paid, renewals/churn, workouts and top content, community activity, coach utilisation, attendance, refunds, payout failures, trainer funnel, support resolution and safety signals.
+- Not yet built: progress photos screen (storage is ready), automated image moderation, the main community's 60-day "transformation" posts beyond achievement cards, and iOS push (APNs).
 - Media: video upload/streaming, and real file upload for trainer documents (signed-URL flow is stubbed).
 - Push notifications (FCM/APNs).
 

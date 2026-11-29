@@ -9,11 +9,14 @@ import { SessionContext, type Session } from '@/lib/session';
 
 const NAV: Array<{ href: string; label: string; perm?: Permission }> = [
   { href: '/', label: 'Overview' },
+  { href: '/analytics', label: 'Analytics', perm: 'users.read' },
   { href: '/trainers', label: 'Trainer applications', perm: 'trainers.review' },
   { href: '/interviews', label: 'Interviews', perm: 'trainers.review' },
   { href: '/coaching', label: 'Coaching', perm: 'coaching.manage' },
   { href: '/cases', label: 'Support cases', perm: 'coaching.manage' },
   { href: '/content', label: 'Content studio', perm: 'content.edit' },
+  { href: '/moderation', label: 'Moderation', perm: 'moderation.manage' },
+  { href: '/challenges', label: 'Challenges', perm: 'moderation.manage' },
   { href: '/ai', label: 'AI coach', perm: 'moderation.manage' },
   { href: '/users', label: 'Users', perm: 'users.read' },
   { href: '/finance', label: 'Finance', perm: 'finance.read' },

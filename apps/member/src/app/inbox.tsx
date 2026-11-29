@@ -15,6 +15,9 @@ export default function InboxScreen() {
     if (!n.read) await api('/me/notifications/read', { body: { ids: [n.id] } }).catch(() => undefined);
     if (n.link?.startsWith('/session/')) router.push({ pathname: '/session/[id]', params: { id: n.link.split('/')[2] } });
     else if (n.link === '/coaching') router.push('/coaching');
+    else if (n.link?.startsWith('/chat/')) router.push({ pathname: '/chat/[id]', params: { id: n.link.split('/')[2] } });
+    else if (n.link === '/challenges' || n.link === '/badges' || n.link === '/safety') router.push(n.link);
+    else if (n.link === '/community') router.push('/(tabs)/community');
     else void reload();
   }
 

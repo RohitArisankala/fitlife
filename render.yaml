@@ -48,3 +48,11 @@ services:
       # Trainer earnings rule (open business decision): PER_SESSION (provisional) or NONE.
       - key: EARNINGS_POLICY
         value: PER_SESSION
+      # Photos (Supabase Storage). The private bucket fitlife-media already exists.
+      - key: SUPABASE_URL
+        value: https://ddzovaxraujebrwdcffl.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      # Push notifications (Firebase service-account JSON, raw or base64).
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false

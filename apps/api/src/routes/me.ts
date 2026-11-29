@@ -8,6 +8,8 @@ import { CONSENT_PURPOSES, hasConsent } from '../lib/consent';
 import { json, parse } from '../lib/http';
 import { getEntitlement } from '../services/entitlement';
 import { recommendForMood } from '../services/recommend';
+import { recordActivity } from '../services/challenges';
+import { removeMedia } from '../services/media';
 
 export const meRouter = Router();
 meRouter.use(requireAuth);
@@ -147,6 +149,8 @@ meRouter.post('/workout-logs', async (req, res) => {
     create: { ...body, userId: u.id, details: JSON.stringify(body.details ?? []) },
     update: {},
   });
+  // A completed workout counts as an active day in any challenge the member has joined.
+  await recordActivity(u.id, body.completedAt, 'WORKOUT');
   res.status(201).json({ log });
 });
 
@@ -206,6 +210,10 @@ meRouter.get('/export', async (req, res) => {
       favourites: true,
       aiConversations: { include: { messages: { select: { role: true, content: true, suggestions: true, safety: true, fallback: true, createdAt: true } } } },
       aiFeedback: { select: { messageId: true, rating: true, reason: true, comment: true, createdAt: true } },
+      posts: { select: { kind: true, body: true, status: true, createdAt: true } },
+      comments: { select: { body: true, status: true, createdAt: true } },
+      messages: { select: { body: true, kind: true, createdAt: true } },
+      challengeEntries: { select: { challengeId: true, status: true, activeDays: true, joinedAt: true } },
       orders: { include: { payments: true } },
       subscriptions: true,
       coaching: true,
@@ -230,6 +238,17 @@ meRouter.delete('/', async (req, res) => {
     prisma.aiFeedback.deleteMany({ where: { userId: u.id } }),
     prisma.aiConversation.deleteMany({ where: { userId: u.id } }),
     prisma.aiPolicyEvent.updateMany({ where: { userId: u.id }, data: { userId: null } }),
+    // Community and chat: content is withdrawn, memberships closed, device tokens forgotten.
+    prisma.post.updateMany({ where: { authorId: u.id }, data: { status: 'REMOVED', removedReason: 'Account deleted' } }),
+    prisma.comment.updateMany({ where: { authorId: u.id }, data: { status: 'REMOVED' } }),
+    prisma.message.updateMany({ where: { senderId: u.id }, data: { status: 'REMOVED' } }),
+    prisma.reaction.deleteMany({ where: { userId: u.id } }),
+    prisma.conversationMember.updateMany({ where: { userId: u.id }, data: { active: false, leftAt: new Date() } }),
+    prisma.challengeEntry.deleteMany({ where: { userId: u.id } }),
+    prisma.userBadge.deleteMany({ where: { userId: u.id } }),
+    prisma.pushToken.deleteMany({ where: { userId: u.id } }),
+    prisma.block.deleteMany({ where: { OR: [{ blockerId: u.id }, { blockedId: u.id }] } }),
+    prisma.mediaAsset.updateMany({ where: { ownerId: u.id }, data: { status: 'REMOVED' } }),
     prisma.memberProfile.deleteMany({ where: { userId: u.id } }),
     prisma.subscription.updateMany({ where: { userId: u.id, status: 'ACTIVE' }, data: { status: 'CANCELED', cancelAtPeriodEnd: true } }),
     // Orders and payments are retained for financial record-keeping, detached from identity.
@@ -238,6 +257,9 @@ meRouter.delete('/', async (req, res) => {
       data: { email: null, phone: null, displayName: 'Deleted user', status: 'DELETED', deletedAt: new Date() },
     }),
   ]);
+  // Delete stored photos from object storage as well (not just hide them).
+  const media = await prisma.mediaAsset.findMany({ where: { ownerId: u.id }, select: { id: true } });
+  if (media.length) await removeMedia(media.map((m) => m.id)).catch(() => undefined);
   await audit('user.deleted', { kind: 'User', id: u.id }, u.id);
   res.json({ deleted: true });
 });

@@ -58,6 +58,12 @@ export const env = {
    * completed session earns its share of the package minus commission. NONE: record nothing.
    */
   earningsPolicy: (process.env.EARNINGS_POLICY ?? 'PER_SESSION') as 'PER_SESSION' | 'NONE',
+  /** Media (Supabase Storage, private bucket). Without these, photo uploads report "not switched on". */
+  supabaseUrl: (process.env.SUPABASE_URL ?? '').replace(/\/$/, ''),
+  supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
+  mediaBucket: process.env.MEDIA_BUCKET || 'fitlife-media',
+  /** Push (Firebase Cloud Messaging): the service-account JSON, raw or base64. Without it, only the in-app inbox is used. */
+  firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT ?? '',
   /** Hosted test environments only: keep the simulated checkout available. Must be off for a real launch. */
   allowMockPayments: !isProd || process.env.ALLOW_MOCK_PAYMENTS === 'true',
 };

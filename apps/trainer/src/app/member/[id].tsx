@@ -84,6 +84,7 @@ export default function MemberScreen() {
           <Text key={v.version} variant="caption">v{v.version} · {d(v.createdAt)}{v.changeNote ? ` · ${v.changeNote}` : ''}</Text>
         ))}
         <Button title={data.plan ? 'Edit plan' : 'Create plan'} compact onPress={() => router.push({ pathname: '/plan', params: { assignmentId: id } })} />
+        <Button title="Message" variant="secondary" compact onPress={() => router.push('/chat')} />
       </Card>
 
       <Card tone="light">

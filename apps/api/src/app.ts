@@ -10,6 +10,10 @@ import { bodyRouter } from './routes/body';
 import { catalogRouter } from './routes/catalog';
 import { coachRouter } from './routes/coach';
 import { coachingRouter, inboxRouter } from './routes/coaching';
+import { chatRouter } from './routes/chat';
+import { communityRouter } from './routes/community';
+import { engagementRouter } from './routes/engagement';
+import { adminEngagementRouter } from './routes/adminEngagement';
 import { meRouter } from './routes/me';
 import { trackingRouter } from './routes/tracking';
 import { trainerRouter } from './routes/trainer';
@@ -30,6 +34,9 @@ export function createApp() {
   app.use('/me/coaching', coachingRouter);
   app.use('/me/notifications', inboxRouter);
   app.use('/video', videoRouter);
+  app.use('/chat', chatRouter);
+  app.use('/community', communityRouter);
+  app.use('/', engagementRouter);
   app.use('/me', trackingRouter);
   app.use('/me', bodyRouter);
   app.use('/me', meRouter);
@@ -40,6 +47,7 @@ export function createApp() {
   app.use('/trainer', trainerWorkspaceRouter);
   app.use('/admin', adminRouter);
   app.use('/admin', adminCoachingRouter);
+  app.use('/admin', adminEngagementRouter);
 
   app.use(() => {
     throw notFound('Route not found');

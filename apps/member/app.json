@@ -51,7 +51,21 @@
         }
       ],
       "@livekit/react-native-expo-plugin",
-      "@config-plugins/react-native-webrtc"
+      "@config-plugins/react-native-webrtc",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to attach photos you choose to messages and posts.",
+          "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera for video sessions and photos."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#06211F",
+          "defaultChannel": "default"
+        }
+      ]
     ],
     "scheme": "fitlife"
   }

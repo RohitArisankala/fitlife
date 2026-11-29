@@ -49,7 +49,9 @@ export default function Profile() {
         <ListItem title="Plans" onPress={() => router.push('/plans')} />
         <ListItem title="Payment history & receipts" onPress={() => router.push('/billing-history')} />
         <ListItem title="Privacy & data" subtitle="Consents, export, delete account" onPress={() => router.push('/privacy')} />
-        <ListItem title="Help & support" subtitle="In-app support arrives with messaging (phase 4)" last />
+        <ListItem title="Badges" subtitle="Earned from challenges" onPress={() => router.push('/badges')} />
+        <ListItem title="Safety" subtitle="Guidelines, reports, appeals and blocked people" onPress={() => router.push('/safety')} />
+        <ListItem title="Help & support" subtitle="Complaints, session issues, trainer changes" onPress={() => router.push('/support')} last />
       </Card>
 
       <Button title="Sign out" variant="secondary" onPress={() => signOut().then(() => router.replace('/sign-in'))} />

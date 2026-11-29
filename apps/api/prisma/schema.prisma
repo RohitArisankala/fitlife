@@ -48,6 +48,9 @@ model User {
   savedMeals       SavedMeal[]
   aiConversations  AiConversation[]
   aiFeedback       AiFeedback[]
+  conversationMemberships ConversationMember[]
+  comments         Comment[]     @relation("CommentAuthor")
+  challengeEntries ChallengeEntry[]
   memberAssignments Assignment[] @relation("AssignmentMember")
   messages         Message[]
   posts            Post[]
@@ -1039,16 +1042,46 @@ model Notification {
 
 model Conversation {
   id        String   @id @default(cuid())
-  /// DIRECT | COHORT
+  /// DIRECT (member ↔ assigned trainer) | COHORT (trainer + active cohort members)
   kind      String
   assignmentId String?
-  cohortId  String?
-  /// JSON array of participant user ids
+  /// The trainer for a DIRECT conversation. A substitution starts a new conversation, so a new
+  /// trainer never reads the previous trainer's private messages.
+  trainerId String?
+  cohortId  String?  @unique
+  title     String?
+  /// Cohort chats: whether members may post, or only the trainer (announcement mode).
+  membersCanPost Boolean @default(true)
+  /// Legacy JSON participant list (superseded by ConversationMember).
   participants String @default("[]")
+  lastMessageAt DateTime?
   createdAt DateTime @default(now())
-
+  updatedAt DateTime @updatedAt
   messages  Message[]
+  members   ConversationMember[]
+
+  @@unique([assignmentId, trainerId])
 }
+
+model ConversationMember {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// MEMBER | TRAINER
+  role           String
+  /// False once coaching ends or the person is reassigned: no reading or posting.
+  active         Boolean  @default(true)
+  lastDeliveredAt DateTime?
+  lastReadAt     DateTime?
+  joinedAt       DateTime @default(now())
+  leftAt         DateTime?
+
+  @@unique([conversationId, userId])
+  @@index([userId, active])
+}
+
 
 model Message {
   id             String   @id @default(cuid())
@@ -1056,22 +1089,92 @@ model Message {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   senderId       String
   sender         User     @relation(fields: [senderId], references: [id])
+  /// TEXT | IMAGE | SYSTEM
+  kind           String   @default("TEXT")
   body           String
   mediaKey       String?
+  mediaId        String?
+  /// VISIBLE | REMOVED (by moderation)
+  status         String   @default("VISIBLE")
+  /// Client-generated id so retries never send twice.
+  clientId       String?
   readAt         DateTime?
   createdAt      DateTime @default(now())
+
+  @@unique([senderId, clientId])
+  @@index([conversationId, createdAt])
 }
+
+/// Uploaded images (chat, posts, progress photos). Private bucket; served only by short-lived signed links.
+model MediaAsset {
+  id         String   @id @default(cuid())
+  ownerId    String
+  /// CHAT | POST | PROGRESS_PHOTO
+  purpose    String
+  storageKey String   @unique
+  mimeType   String
+  sizeBytes  Int?
+  /// PENDING (upload link issued) | READY | REJECTED | REMOVED
+  status     String   @default("PENDING")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([ownerId, purpose])
+}
+
+model Block {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+}
+
+/// Moderator-imposed limits (PRD §09/§10): NO_POSTING | NO_CHAT | SUSPENDED.
+model UserRestriction {
+  id          String    @id @default(cuid())
+  userId      String
+  kind        String
+  reason      String
+  reportId    String?
+  endsAt      DateTime?
+  createdById String
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+}
+
+/// Appeals against a removal or restriction; decided by a different moderator where possible.
+model Appeal {
+  id            String    @id @default(cuid())
+  userId        String
+  reportId      String?
+  restrictionId String?
+  body          String
+  /// OPEN | UPHELD (decision stands) | OVERTURNED
+  status        String    @default("OPEN")
+  decidedById   String?
+  decisionNote  String?
+  decidedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([status, createdAt])
+}
+
 
 model Community {
   id        String   @id @default(cuid())
   /// MAIN | PROGRAMME | TRAINER
   kind      String
   name      String
+  description String?
   cohortId  String?
   createdAt DateTime @default(now())
-
   posts     Post[]
 }
+
 
 model Post {
   id          String    @id @default(cuid())
@@ -1079,26 +1182,172 @@ model Post {
   community   Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
   authorId    String
   author      User      @relation(fields: [authorId], references: [id])
+  /// POST | ACHIEVEMENT | ANNOUNCEMENT | CHALLENGE
+  kind        String    @default("POST")
   body        String
   mediaKey    String?
+  /// Up to 4 MediaAsset ids (READY images).
+  mediaIds    String[]  @default([])
+  challengeId String?
   /// VISIBLE | HIDDEN | REMOVED
   status      String    @default("VISIBLE")
+  removedReason String?
+  editedAt    DateTime?
   createdAt   DateTime  @default(now())
+  comments    Comment[]
+  reactions   Reaction[]
+
+  @@index([communityId, status, createdAt])
 }
+
+model Comment {
+  id        String   @id @default(cuid())
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation("CommentAuthor", fields: [authorId], references: [id])
+  body      String
+  /// VISIBLE | REMOVED
+  status    String   @default("VISIBLE")
+  createdAt DateTime @default(now())
+
+  @@index([postId, createdAt])
+}
+
+model Reaction {
+  id        String   @id @default(cuid())
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String
+  /// CHEER | STRONG | FIRE
+  kind      String   @default("CHEER")
+  createdAt DateTime @default(now())
+
+  @@unique([postId, userId])
+}
+
+/// 60-day challenges (PRD §09): published eligibility rules; rewards consistency, never weight loss.
+model Challenge {
+  id                String   @id @default(cuid())
+  title             String
+  description       String
+  /// Published eligibility and completion rules, shown before joining.
+  rules             String
+  startsAt          DateTime
+  endsAt            DateTime
+  joinBy            DateTime
+  /// Days with activity needed to complete (an active day = a workout, the step goal, or a check-in).
+  activeDaysRequired Int     @default(40)
+  rewardPremiumDays Int      @default(30)
+  badgeCode         String
+  /// DRAFT | PUBLISHED | COMPLETED | CANCELED
+  status            String   @default("DRAFT")
+  createdById       String
+  rewardsIssuedAt   DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  entries           ChallengeEntry[]
+}
+
+model ChallengeEntry {
+  id           String    @id @default(cuid())
+  challengeId  String
+  challenge    Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// ACTIVE | COMPLETED | NOT_COMPLETED | WITHDRAWN
+  status       String    @default("ACTIVE")
+  activeDays   Int       @default(0)
+  /// Show first name and active days on the challenge leaderboard (opt-in).
+  showOnLeaderboard Boolean @default(false)
+  completedAt  DateTime?
+  rewardGrantedAt DateTime?
+  rewardOverrideId String?
+  joinedAt     DateTime  @default(now())
+  checkIns     ChallengeCheckIn[]
+
+  @@unique([challengeId, userId])
+}
+
+model ChallengeCheckIn {
+  id        String   @id @default(cuid())
+  entryId   String
+  entry     ChallengeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  /// Member's local day, YYYY-MM-DD.
+  day       String
+  /// WORKOUT | STEPS | CHECK_IN
+  source    String
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@unique([entryId, day])
+}
+
+model UserBadge {
+  id        String   @id @default(cuid())
+  userId    String
+  code      String
+  title     String
+  sourceRef String?
+  earnedAt  DateTime @default(now())
+
+  @@unique([userId, code])
+}
+
+/// Device push tokens (Firebase Cloud Messaging).
+model PushToken {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  /// android | ios
+  platform   String
+  /// member | trainer
+  app        String
+  disabledAt DateTime?
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Minimal product events for engagement analytics (no personal content).
+model AppEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  /// e.g. workout.view, meal.view, post.view
+  name      String
+  ref       String?
+  createdAt DateTime @default(now())
+
+  @@index([name, createdAt])
+}
+
 
 model Report {
   id         String   @id @default(cuid())
   reporterId String
   reporter   User     @relation("Reporter", fields: [reporterId], references: [id])
-  /// POST | MESSAGE | USER | AI_RESPONSE | SESSION
+  /// POST | COMMENT | MESSAGE | USER | AI_RESPONSE | SESSION
   targetKind String
   targetId   String
+  /// harassment | spam | off_platform | inappropriate | unsafe | other
   reason     String
+  details    String?
+  /// The user whose content or behaviour is reported (for user-level actions).
+  subjectUserId String?
   /// OPEN | ACTIONED | DISMISSED | APPEALED
   status     String   @default("OPEN")
+  /// NONE | REMOVED | WARNED | RESTRICTED | SUSPENDED
+  action     String?
+  resolution String?
   resolvedById String?
+  resolvedAt DateTime?
   createdAt  DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@index([targetKind, targetId])
 }
+
 
 // ───────────────────────── Audit ─────────────────────────
 

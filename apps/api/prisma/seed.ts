@@ -284,7 +284,9 @@ async function main() {
     await prisma.community.create({ data: { kind: 'PROGRAMME', name: 'January Strong Start community', cohortId: cohort.id } });
   }
   if ((await prisma.community.count({ where: { kind: 'MAIN' } })) === 0)
-    await prisma.community.create({ data: { kind: 'MAIN', name: 'Community' } });
+    await prisma.community.create({ data: { kind: 'MAIN', name: 'Community', description: 'Journeys, achievements and challenges. Be kind; keep everything in the app.' } });
+  if ((await prisma.community.count({ where: { kind: 'TRAINER' } })) === 0)
+    await prisma.community.create({ data: { kind: 'TRAINER', name: 'Trainer community', description: 'Coaching updates and support for FitLife trainers.' } });
 
   console.log('Seed complete.');
 }

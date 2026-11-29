@@ -181,6 +181,7 @@ function Personal({ p, rules, now, onChange }: { p: NonNullable<Overview['person
             {p.allowance.used} of {p.allowance.perWeek} booked this week{p.nextWeek ? ` · ${p.nextWeek.used} of ${p.allowance.perWeek} next week` : ''}{p.allowance.credits ? ` · ${p.allowance.credits} credit${p.allowance.credits === 1 ? '' : 's'}` : ''}
           </Text>
           <Button title="Book a session" onPress={() => router.push('/coaching/book')} />
+          <Button title="Message your trainer" variant="secondary" onPress={() => router.push('/chat')} />
         </Card>
       </Joined>
       {msg && <Banner tone={msg.tone} text={msg.text} />}

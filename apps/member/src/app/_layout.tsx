@@ -1,7 +1,16 @@
 import { router, Stack, useSegments } from 'expo-router';
 import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { AuthProvider, colors, useAuth } from '@gym/ui';
+import { AuthProvider, colors, useAuth, usePushNotifications } from '@gym/ui';
+
+/** Opens an in-app link from a notification. */
+function openLink(link: string) {
+  const [, first, id] = link.split('/');
+  if (first === 'chat' && id) router.push({ pathname: '/chat/[id]', params: { id } });
+  else if (first === 'session' && id) router.push({ pathname: '/session/[id]', params: { id } });
+  else if (['coaching', 'community', 'challenges', 'badges', 'safety', 'inbox', 'chat'].includes(first)) router.push(`/${first === 'community' ? '(tabs)/community' : first}` as never);
+  else router.push('/inbox');
+}
 
 /** Sends signed-out users to sign-in from any screen, including deep links. */
 function AuthGuard() {
@@ -11,6 +20,8 @@ function AuthGuard() {
   useEffect(() => {
     if (!token && !onSignIn) router.replace('/sign-in');
   }, [token, onSignIn]);
+  // Push: register this phone and open the right screen when a notification is tapped.
+  usePushNotifications('member', !!token, openLink);
   return null;
 }
 
@@ -49,6 +60,13 @@ export default function RootLayout() {
         <Stack.Screen name="session/[id]" options={{ headerShown: false, animation: 'fade_from_bottom', gestureEnabled: false }} />
         <Stack.Screen name="inbox" options={{ title: 'Inbox' }} />
         <Stack.Screen name="support" options={{ title: 'Support' }} />
+        <Stack.Screen name="post/[id]" options={{ title: 'Post' }} />
+        <Stack.Screen name="chat/index" options={{ title: 'Messages' }} />
+        <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
+        <Stack.Screen name="challenges/index" options={{ title: 'Challenges' }} />
+        <Stack.Screen name="challenges/[id]" options={{ title: 'Challenge' }} />
+        <Stack.Screen name="badges" options={{ title: 'Badges' }} />
+        <Stack.Screen name="safety" options={{ title: 'Safety' }} />
       </Stack>
       <AuthGuard />
     </AuthProvider>
