@@ -1,6 +1,7 @@
 /**
  * Development seed. Staff sign in through the admin console with OTP; outside production the code is
- * shown on screen. Accounts: admin@gym.test, content@gym.test, interviewer@gym.test, finance@gym.test.
+ * shown on screen. Accounts: admin@gym.test, content@gym.test, interviewer@gym.test, finance@gym.test, finance2@gym.test,
+ * trainer@gym.test, trainer2@gym.test.
  */
 import { PrismaClient } from '@prisma/client';
 import { PRODUCTS } from '@gym/shared';
@@ -48,6 +49,8 @@ async function main() {
     ['content@gym.test', 'Kiran Content', ['CONTENT_EDITOR']],
     ['interviewer@gym.test', 'Ira Interviewer', ['INTERVIEWER']],
     ['finance@gym.test', 'Farhan Finance', ['FINANCE']],
+    // A second finance user: payout runs need a different approver from the person who prepared them.
+    ['finance2@gym.test', 'Fiona Finance', ['FINANCE']],
   ];
   for (const [email, displayName, roles] of staff) {
     await prisma.user.upsert({ where: { email }, create: { email, displayName, roles: j(roles) }, update: { roles: j(roles) } });
@@ -231,6 +234,41 @@ async function main() {
     create: { userId: trainer.id, status: 'APPROVED', submittedAt: days(-30), decidedAt: days(-20) },
     update: {},
   });
+  await prisma.payoutAccount.upsert({
+    where: { trainerId: trainer.id },
+    create: { trainerId: trainer.id, method: 'UPI', maskedLabel: 'UPI ••••@okaxis', providerToken: 'sim_tok_seed_meera' },
+    update: {},
+  });
+
+  // A second ready trainer, so substitutions can be tried.
+  const trainer2 = await prisma.user.upsert({
+    where: { email: 'trainer2@gym.test' },
+    create: { email: 'trainer2@gym.test', displayName: 'Rahul Coach', roles: j(['TRAINER']) },
+    update: {},
+  });
+  await prisma.trainerProfile.upsert({
+    where: { userId: trainer2.id },
+    create: {
+      userId: trainer2.id,
+      bio: 'Yoga and functional fitness coach.',
+      location: 'Pune',
+      languages: j(['English', 'Hindi', 'Marathi']),
+      specialities: j(['yoga', 'mobility', 'beginners']),
+      qualifications: j(['RYT 200']),
+      yearsExperience: 4,
+      agreementAcceptedAt: new Date(),
+      payoutVerifiedAt: new Date(),
+      availability: { create: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, startMin: 17 * 60, endMin: 21 * 60 })) },
+      payoutAccount: { create: { method: 'BANK', maskedLabel: 'A/c ••••4821 · HDFC', providerToken: 'sim_tok_seed_rahul' } },
+    },
+    update: {},
+  });
+  await prisma.trainerApplication.upsert({
+    where: { userId: trainer2.id },
+    create: { userId: trainer2.id, status: 'APPROVED', submittedAt: days(-40), decidedAt: days(-25) },
+    update: {},
+  });
+
   if ((await prisma.cohort.count()) === 0) {
     const cohort = await prisma.cohort.create({
       data: {

@@ -3,14 +3,18 @@ import express from 'express';
 import { env } from './env';
 import { errorHandler, notFound } from './lib/http';
 import { adminRouter } from './routes/admin';
+import { adminCoachingRouter } from './routes/adminCoaching';
 import { authRouter } from './routes/auth';
 import { billingRouter, webhookRouter } from './routes/billing';
 import { bodyRouter } from './routes/body';
 import { catalogRouter } from './routes/catalog';
 import { coachRouter } from './routes/coach';
+import { coachingRouter, inboxRouter } from './routes/coaching';
 import { meRouter } from './routes/me';
 import { trackingRouter } from './routes/tracking';
 import { trainerRouter } from './routes/trainer';
+import { trainerWorkspaceRouter } from './routes/trainerWorkspace';
+import { videoRouter } from './routes/video';
 
 export function createApp() {
   const app = express();
@@ -23,6 +27,9 @@ export function createApp() {
   });
   app.use('/auth', authRouter);
   app.use('/me/coach', coachRouter);
+  app.use('/me/coaching', coachingRouter);
+  app.use('/me/notifications', inboxRouter);
+  app.use('/video', videoRouter);
   app.use('/me', trackingRouter);
   app.use('/me', bodyRouter);
   app.use('/me', meRouter);
@@ -30,7 +37,9 @@ export function createApp() {
   app.use('/billing', billingRouter);
   app.use('/webhooks', webhookRouter);
   app.use('/trainer', trainerRouter);
+  app.use('/trainer', trainerWorkspaceRouter);
   app.use('/admin', adminRouter);
+  app.use('/admin', adminCoachingRouter);
 
   app.use(() => {
     throw notFound('Route not found');

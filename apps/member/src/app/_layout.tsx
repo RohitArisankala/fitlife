@@ -44,6 +44,11 @@ export default function RootLayout() {
         <Stack.Screen name="privacy" options={{ title: 'Privacy & data' }} />
         <Stack.Screen name="body" options={{ title: 'Body & measurements' }} />
         <Stack.Screen name="coach" options={{ title: 'AI coach' }} />
+        <Stack.Screen name="coaching/index" options={{ title: 'My coaching' }} />
+        <Stack.Screen name="coaching/book" options={{ title: 'Book a session', presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="session/[id]" options={{ headerShown: false, animation: 'fade_from_bottom', gestureEnabled: false }} />
+        <Stack.Screen name="inbox" options={{ title: 'Inbox' }} />
+        <Stack.Screen name="support" options={{ title: 'Support' }} />
       </Stack>
       <AuthGuard />
     </AuthProvider>

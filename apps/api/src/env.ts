@@ -49,6 +49,15 @@ export const env = {
   /** Fair-use limits per member per 24 hours (PRD §01: "reasonable AI usage safeguards"). */
   aiFreeDailyMessages: Number(process.env.AI_FREE_DAILY_MESSAGES ?? 5),
   aiPremiumDailyMessages: Number(process.env.AI_PREMIUM_DAILY_MESSAGES ?? 50),
+  /** In-app video (LiveKit Cloud): wss URL, API key and secret. Without them, rooms report "not switched on". */
+  livekitUrl: process.env.LIVEKIT_URL ?? '',
+  livekitApiKey: process.env.LIVEKIT_API_KEY ?? '',
+  livekitApiSecret: process.env.LIVEKIT_API_SECRET ?? '',
+  /**
+   * Trainer earnings rule — an open business decision. PER_SESSION (provisional default): each
+   * completed session earns its share of the package minus commission. NONE: record nothing.
+   */
+  earningsPolicy: (process.env.EARNINGS_POLICY ?? 'PER_SESSION') as 'PER_SESSION' | 'NONE',
   /** Hosted test environments only: keep the simulated checkout available. Must be off for a real launch. */
   allowMockPayments: !isProd || process.env.ALLOW_MOCK_PAYMENTS === 'true',
 };

@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { api, Badge, Banner, Button, Card, EmptyState, Loader, Row, Screen, Text, useApi } from '@gym/ui';
 
@@ -21,7 +21,7 @@ export default function Members() {
   async function respond(id: string, decision: 'accept' | 'decline') {
     try {
       await api(`/trainer/assignments/${id}/${decision}`, { body: {} });
-      setMsg(decision === 'accept' ? 'Member accepted. Plans, chat and sessions open in the next release.' : 'Offer declined.');
+      setMsg(decision === 'accept' ? 'Member accepted. They can now book sessions from your availability.' : 'Offer declined.');
       list.reload();
     } catch (e) {
       setMsg((e as Error).message);
@@ -44,6 +44,7 @@ export default function Members() {
           <Text variant="caption">
             Package {new Date(a.startsAt).toLocaleDateString('en-IN')} – {new Date(a.endsAt).toLocaleDateString('en-IN')}
           </Text>
+          {a.status === 'ACCEPTED' && <Button title="Open member" compact onPress={() => router.push({ pathname: '/member/[id]', params: { id: a.id } })} />}
           {a.status === 'OFFERED' && (
             <>
               {a.respondBy && <Text variant="caption">Please respond by {new Date(a.respondBy).toLocaleString('en-IN')}</Text>}

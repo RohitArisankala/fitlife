@@ -18,7 +18,19 @@ export default function RootLayout() {
   return (
     <AuthProvider app="trainer">
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: colors.canvas } }} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: 'fade',
+          contentStyle: { backgroundColor: colors.canvas },
+          headerTintColor: colors.ink,
+          headerStyle: { backgroundColor: colors.canvas },
+          headerTitleStyle: { fontWeight: '500' },
+          headerShadowVisible: false,
+        }}
+      >
+        <Stack.Screen name="room/[id]" options={{ animation: 'fade_from_bottom', gestureEnabled: false }} />
+      </Stack>
       <AuthGuard />
     </AuthProvider>
   );

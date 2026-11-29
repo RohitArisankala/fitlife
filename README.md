@@ -52,6 +52,8 @@ The API runs at **https://fitlife-iolh.onrender.com** (Render free plan, Docker,
 - **AI coach:** add `ANTHROPIC_API_KEY` to switch it on (model `claude-opus-5-5`, override with `AI_COACH_MODEL`). Without a key, members get reviewed library picks with a clear "not switched on" note. Optional limits:
   - `AI_DAILY_BUDGET_USD` (default 5): estimated spend per day before the coach falls back to library picks;
   - `AI_FREE_DAILY_MESSAGES` (default 5) and `AI_PREMIUM_DAILY_MESSAGES` (default 50): fair-use messages per member per 24 hours.
+- **In-app video (LiveKit Cloud):** create a project at cloud.livekit.io, then add `LIVEKIT_URL` (the `wss://…livekit.cloud` address), `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`. Without them, rooms say video is not switched on; booking, calendar and everything else still work. The API issues 15-minute join tokens only to the right people inside the session window; nothing is recorded.
+- **Trainer earnings:** `EARNINGS_POLICY=PER_SESSION` (provisional default: each completed session earns its share of the package minus commission) or `NONE`. The rule is an open business decision; ledger, holds, payouts and disputes work with either.
 
 **Database connections:** set the hosted API's `DATABASE_URL` to Supabase's *transaction* pooler (port `6543`, plus `&pgbouncer=true`). The session pooler (`5432`) allows only 15 clients in total, which the hosted API, a local API and test runs can exhaust. Keep `5432` in your local `apps/api/.env`, because `prisma db push` and the import scripts need the session pooler.
 
@@ -150,9 +152,18 @@ Tests need the database connection in `apps/api/.env` (or a separate `TEST_DATAB
   - member feedback and reports go to a human review queue (admin console → AI coach). Policy events store a category only.
 - Not yet built: progress photos (needs the media pipeline), meal plans with budget/cooking-time filters, grocery lists and reminders (needs push notifications).
 
+**Built in Phase 3 (coaching)**
+- §06 Personal training: 4 sessions a week (`packages/shared/src/coaching.ts`), booked from the trainer's weekly availability with 12 h notice; no double booking (per-trainer lock); free changes up to 12 h before; late member cancellations and no-shows count as used; trainer no-shows and late trainer cancellations give the member a credit. Member "My coaching" screen with trainer, allowance, sessions, plan, shared notes, weekly check-ins and support.
+- §06 Group training: operations publish a cohort's live schedule; members see sessions, attendance progress, announcements and the group plan, never other members' profiles.
+- §06/§10 Trainer substitution for personal and group coaching: future sessions move (or are cancelled without penalty), the previous trainer loses access immediately, and everyone is notified.
+- §07/§09 Interviews and sessions run in in-app video (LiveKit): authorised short-lived tokens, time windows, host controls for trainers and reviewers, camera/mic/flip, participant list, adaptive video and reconnect/rejoin. Reviewers join interviews from the admin console in the browser.
+- §08 Trainer workspace: calendar, session room with attendance, notes and completion; consented member details only (progress needs the member's "share with trainer" consent, health details need health-data consent too); versioned plans built only from published workouts and meals; check-in replies; cohort announcements; weekly availability editor.
+- §08 Earnings and payouts: ledger per session with pending → eligible (after 7 days) → paid, plus held, failed and reversed; refunds reverse unpaid earnings; complaints and disputes hold earnings; payout runs prepared and approved by different finance users; simulated transfer with failure and retry that can never pay twice; masked payout accounts; trainer statements and disputes.
+- §11 In-app inbox for reminders (about an hour before sessions), bookings, cancellations, plan updates and payouts. Session wrap-up runs every 10 minutes.
+- Not yet built: push notifications (the inbox is ready for them), a real payout provider (RazorpayX), and in-app chat (Phase 4).
+
 **Later phases (schema ready, features not built)**
-- Phase 3: earnings ledger and payouts, session calendar.
-- Phase 4: in-app chat and WebRTC video (e.g. LiveKit), communities and moderation, 60-day challenges.
+- Phase 4: in-app chat, communities and moderation, 60-day challenges.
 - Media: video upload/streaming, and real file upload for trainer documents (signed-URL flow is stubbed).
 - Push notifications (FCM/APNs).
 

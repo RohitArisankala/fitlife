@@ -38,3 +38,13 @@ services:
       # Optional: estimated model spend per day (USD) before the coach falls back to library picks.
       - key: AI_DAILY_BUDGET_USD
         value: "5"
+      # In-app video (LiveKit Cloud). Without these, video rooms report "not switched on".
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      # Trainer earnings rule (open business decision): PER_SESSION (provisional) or NONE.
+      - key: EARNINGS_POLICY
+        value: PER_SESSION

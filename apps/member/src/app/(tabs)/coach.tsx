@@ -11,12 +11,14 @@ export default function Coach() {
   const today = useApi<any>('/me/today');
   const convos = useApi<{ conversations: Array<{ id: string; title: string | null; updatedAt: string }> }>('/me/coach/conversations');
   const status = useApi<{ usage: { remaining: number; limit: number; premium: boolean } }>('/me/coach/status');
+  const inbox = useApi<{ unread: number }>('/me/notifications');
   useFocusEffect(
     useCallback(() => {
       void today.reload();
       void convos.reload();
       void status.reload();
-    }, [today.reload, convos.reload, status.reload]),
+      void inbox.reload();
+    }, [today.reload, convos.reload, status.reload, inbox.reload]),
   );
   if (!today.data) return <Loader error={today.error} onRetry={today.reload} />;
   const { entitlement, coaching, recommendation } = today.data;
@@ -58,20 +60,26 @@ export default function Coach() {
         ))}
       </Card>
 
-      {coaching ? (
+      {coaching || entitlement.groupCoaching ? (
         <Card tone="accent">
-          <Text variant="label">Your trainer</Text>
-          {coaching.status === 'ACCEPTED' ? (
+          <Text variant="label">Human coaching</Text>
+          {coaching?.status === 'ACCEPTED' ? (
             <>
               <Text variant="heading">{coaching.trainerName}</Text>
-              <Text>Chat and in-app video sessions will appear here.</Text>
+              <Text>Book sessions, join live video, see your plan and send weekly check-ins.</Text>
+            </>
+          ) : coaching ? (
+            <>
+              <Text variant="heading">Matching in progress</Text>
+              <Text>We're pairing you with a trainer based on your preferences. You'll get a message in your inbox.</Text>
             </>
           ) : (
             <>
-              <Text variant="heading">Matching in progress</Text>
-              <Text>We're pairing you with a trainer based on your preferences. You'll get an in-app notification.</Text>
+              <Text variant="heading">Your group</Text>
+              <Text>Live sessions, announcements and your group plan.</Text>
             </>
           )}
+          <Button title="Open my coaching" onPress={() => router.push('/coaching')} />
         </Card>
       ) : (
         <Card>
@@ -87,6 +95,11 @@ export default function Coach() {
       {!entitlement.premium && !coaching && (
         <Banner text="Premium (₹199/month) covers digital tools only. Human coaching is a separate package." />
       )}
+      <ListItem
+        title={`Inbox${inbox.data?.unread ? ` · ${inbox.data.unread} new` : ''}`}
+        subtitle="Session reminders, plan updates and replies"
+        onPress={() => router.push('/inbox')}
+      />
       <Banner text="All coaching happens inside the app. Trainers will never ask you to pay or meet outside it." />
     </Screen>
   );

@@ -22,6 +22,7 @@ import { transitionApplication } from '../services/applications';
 import { refundOrder, runLifecycle } from '../services/billing';
 import { getEntitlement } from '../services/entitlement';
 import { estimateCostUsd } from '../services/coach/coach';
+import { notify, when } from '../services/notify';
 import { env } from '../env';
 
 export const adminRouter = Router();
@@ -224,6 +225,10 @@ adminRouter.post('/applications/:id/transition', requirePermission('trainers.rev
   if (['REJECTED', 'CHANGES_REQUESTED', 'SUSPENDED'].includes(body.to) && !body.note)
     throw badRequest('Add a reason the applicant can see');
   const app = await transitionApplication({ applicationId: String(req.params.id), actor: 'REVIEWER', actorId: u.id, ...body });
+  if (body.to === 'INTERVIEW_SCHEDULED' && body.scheduledAt) {
+    const owner = await prisma.trainerApplication.findUniqueOrThrow({ where: { id: String(req.params.id) }, select: { userId: true } });
+    await notify(owner.userId, { kind: 'INTERVIEW_SCHEDULED', title: 'Interview scheduled', body: `Your in-app video interview is on ${when(body.scheduledAt)}. Join from the Application tab; the room opens 15 minutes before.`, link: '/application' });
+  }
   res.json({ application: app });
 });
 

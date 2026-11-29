@@ -134,6 +134,7 @@ model TrainerProfile {
   cohorts        Cohort[]
   ledgerEntries  LedgerEntry[]
   payouts        Payout[]
+  payoutAccount  PayoutAccount?
 }
 
 model TrainerApplication {
@@ -194,6 +195,8 @@ model Interview {
   assessment    String?
   internalNotes String?
   score         Int?
+  applicantJoinedAt DateTime?
+  reviewerJoinedAt  DateTime?
   createdAt     DateTime @default(now())
 }
 
@@ -740,8 +743,12 @@ model Assignment {
   respondBy   DateTime?
   acceptedAt  DateTime?
   endedAt     DateTime?
+  /// Previous trainers after substitutions: JSON [{trainerId, endedAt, reason}]
+  history     String   @default("[]")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  sessions    Session[]
+  plan        CoachingPlan?
 }
 
 model Cohort {
@@ -782,31 +789,60 @@ model Enrollment {
 
 model Session {
   id          String   @id @default(cuid())
+  /// PT | GROUP
+  kind        String   @default("PT")
   cohortId    String?
   cohort      Cohort?  @relation(fields: [cohortId], references: [id])
   assignmentId String?
+  assignment  Assignment? @relation(fields: [assignmentId], references: [id])
+  /// The member for a personal session (null for group sessions).
+  memberId    String?
   trainerId   String
   startsAt    DateTime
   durationMin Int
-  roomName    String
-  /// SCHEDULED | LIVE | COMPLETED | MISSED | CANCELED
+  /// Opaque video room name; tokens are issued per participant by the API.
+  roomName    String   @unique
+  /// SCHEDULED | LIVE | COMPLETED | MEMBER_NO_SHOW | TRAINER_NO_SHOW | CANCELED
   status      String   @default("SCHEDULED")
+  /// Booked with a credit from an earlier trainer no-show (outside the weekly allowance).
+  usesCredit  Boolean  @default(false)
+  bookedById  String?
+  canceledById String?
+  cancelReason String?
+  canceledAt  DateTime?
+  /// Late cancellation by the member counts as a used session (PT rules).
+  lateCancel  Boolean  @default(false)
+  trainerJoinedAt DateTime?
+  startedAt   DateTime?
+  endedAt     DateTime?
+  /// Session summary the member can see.
   notes       String?
   createdAt   DateTime @default(now())
-
+  updatedAt   DateTime @updatedAt
   attendance  Attendance[]
+  coachingNotes CoachingNote[]
+
+  @@index([trainerId, startsAt])
+  @@index([memberId, startsAt])
+  @@index([cohortId, startsAt])
+  @@index([status, startsAt])
 }
+
 
 model Attendance {
   id        String  @id @default(cuid())
   sessionId String
   session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   userId    String
-  /// PRESENT | ABSENT | LATE
+  /// JOINED (entered the room) | PRESENT | ABSENT | LATE
   status    String
+  joinedAt  DateTime?
+  markedById String?
+  updatedAt DateTime @default(now()) @updatedAt
 
   @@unique([sessionId, userId])
 }
+
 
 // ───────────────────────── Earnings ─────────────────────────
 
@@ -822,8 +858,13 @@ model LedgerEntry {
   id          String   @id @default(cuid())
   trainerId   String
   trainer     TrainerProfile @relation(fields: [trainerId], references: [userId])
-  /// Unique source reference (order/session) — no double accrual.
+  /// Unique source reference (order/session/member) — no double accrual.
   sourceRef   String   @unique
+  /// SESSION | ADJUSTMENT
+  kind        String   @default("SESSION")
+  description String   @default("")
+  sessionId   String?
+  orderId     String?
   grossPaise  Int
   commissionPaise Int
   adjustmentPaise Int  @default(0)
@@ -831,10 +872,18 @@ model LedgerEntry {
   netPaise    Int
   /// PENDING | ELIGIBLE | HELD | PAID | FAILED | REVERSED
   status      String   @default("PENDING")
+  /// When a PENDING entry becomes ELIGIBLE (after the refund/dispute window).
+  eligibleAt  DateTime?
+  heldReason  String?
   payoutId    String?
+  payout      Payout?  @relation(fields: [payoutId], references: [id])
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([trainerId, status])
+  @@index([status, eligibleAt])
 }
+
 
 model Payout {
   id          String   @id @default(cuid())
@@ -843,12 +892,148 @@ model Payout {
   amountPaise Int
   /// Idempotency key for provider retries — no double payout.
   idempotencyKey String @unique
-  /// PENDING | APPROVED | PAID | FAILED
-  status      String   @default("PENDING")
+  /// DRAFT | APPROVED | PROCESSING | PAID | FAILED
+  status      String   @default("DRAFT")
+  runId       String?
+  preparedById String?
   approvedById String?
+  approvedAt  DateTime?
+  attempts    Int      @default(0)
+  providerRef String?
+  failureReason String?
+  paidAt      DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  entries     LedgerEntry[]
+
+  @@index([status])
 }
+
+/// Verified payout destination. Only a masked hint and the provider's token are stored.
+model PayoutAccount {
+  trainerId   String   @id
+  trainer     TrainerProfile @relation(fields: [trainerId], references: [userId], onDelete: Cascade)
+  /// UPI | BANK
+  method      String
+  /// e.g. "UPI ••••@okhdfc" or "A/c ••••1234"
+  maskedLabel String
+  providerToken String
+  verifiedAt  DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ───────────────────────── Trainer workspace (Phase 3) ─────────────────────────
+
+/// A member's personal plan. Every save creates a new version (history is kept).
+model CoachingPlan {
+  id           String   @id @default(cuid())
+  assignmentId String?  @unique
+  assignment   Assignment? @relation(fields: [assignmentId], references: [id])
+  cohortId     String?  @unique
+  memberId     String?
+  trainerId    String
+  currentVersion Int    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  versions     PlanVersion[]
+}
+
+model PlanVersion {
+  id         String   @id @default(cuid())
+  planId     String
+  plan       CoachingPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  version    Int
+  /// {focus, days: [{weekday, items: [{type: WORKOUT|MEAL|NOTE, id?, slug?, title, note?}]}]}
+  content    Json
+  changeNote String?
+  createdById String
+  createdAt  DateTime @default(now())
+
+  @@unique([planId, version])
+}
+
+/// Trainer notes. PRIVATE notes are for the trainer (and operations); SHARED notes are shown to the member.
+model CoachingNote {
+  id           String   @id @default(cuid())
+  trainerId    String
+  assignmentId String?
+  cohortId     String?
+  memberId     String?
+  sessionId    String?
+  session      Session? @relation(fields: [sessionId], references: [id])
+  /// PRIVATE | SHARED
+  visibility   String   @default("PRIVATE")
+  body         String
+  createdAt    DateTime @default(now())
+
+  @@index([assignmentId, createdAt])
+  @@index([cohortId, createdAt])
+}
+
+/// Weekly member check-in reviewed by the trainer.
+model CheckIn {
+  id           String   @id @default(cuid())
+  memberId     String
+  /// "assignment:<id>" or "cohort:<id>" so one check-in per member, week and programme.
+  scope        String
+  assignmentId String?
+  cohortId     String?
+  /// Monday of the week, YYYY-MM-DD.
+  week         String
+  /// 1–5
+  energy       Int
+  adherence    Int
+  note         String?
+  trainerReply String?
+  repliedAt    DateTime?
+  createdAt    DateTime @default(now())
+
+  @@unique([memberId, scope, week])
+  @@index([assignmentId, week])
+  @@index([cohortId, week])
+}
+
+/// Complaints, payout disputes, session issues and trainer-change requests (PRD §06/§08).
+model SupportCase {
+  id           String   @id @default(cuid())
+  openedById   String
+  /// MEMBER | TRAINER
+  openedByRole String
+  /// COMPLAINT | PAYOUT_DISPUTE | SESSION_ISSUE | TRAINER_CHANGE | OTHER
+  kind         String
+  assignmentId String?
+  cohortId     String?
+  sessionId    String?
+  ledgerEntryId String?
+  subject      String
+  body         String
+  /// OPEN | IN_PROGRESS | RESOLVED
+  status       String   @default("OPEN")
+  resolution   String?
+  handledById  String?
+  resolvedAt   DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([openedById])
+}
+
+/// In-app inbox: reminders and updates (push notifications come later).
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  kind      String
+  title     String
+  body      String
+  /// In-app route to open, e.g. /coaching
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
 
 // ───────────────────────── Communication (Phase 4) ─────────────────────────
 

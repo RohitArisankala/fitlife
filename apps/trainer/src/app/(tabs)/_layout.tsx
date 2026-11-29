@@ -10,8 +10,9 @@ export default function TabsLayout() {
       screenOptions={{ headerShown: false, animation: 'fade', sceneStyle: { backgroundColor: colors.canvas } }}
     >
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
-      <Tabs.Screen name="application" options={{ title: 'Profile' }} />
+      <Tabs.Screen name="calendar" options={{ title: 'Calendar' }} />
       <Tabs.Screen name="members" options={{ title: 'Members' }} />
+      <Tabs.Screen name="application" options={{ title: 'Profile' }} />
       <Tabs.Screen name="account" options={{ title: 'Account' }} />
     </Tabs>
   );

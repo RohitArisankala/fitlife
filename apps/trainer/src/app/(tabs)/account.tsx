@@ -49,17 +49,14 @@ export default function Account() {
           </Card>
           <Card>
             <Text variant="heading">2. Payout details</Text>
-            <Text variant="caption">Bank or UPI details are collected and verified by our payout partner. We never store your account number.</Text>
-            {profile?.payoutVerifiedAt ? (
-              <Text>Verified ✓</Text>
-            ) : (
-              <Button
-                title="Verify payout details"
-                variant="secondary"
-                // Development stand-in for the payout provider's hosted verification flow.
-                onPress={() => act(() => api('/trainer/onboarding/payout', { body: { providerToken: `dev_${uid()}` } }), 'Payout verified')}
-              />
-            )}
+            <Text variant="caption">Bank or UPI details are verified by our payout partner. Only a masked version is stored.</Text>
+            {profile?.payoutVerifiedAt && <Text>Verified ✓</Text>}
+            <Button title={profile?.payoutVerifiedAt ? 'Earnings & payout details' : 'Add payout details'} variant="secondary" onPress={() => router.push('/earnings')} />
+          </Card>
+          <Card>
+            <Text variant="heading">Weekly availability</Text>
+            <Text variant="caption">Set detailed windows per day. Members book 60-minute sessions inside them.</Text>
+            <Button title="Edit availability" variant="secondary" onPress={() => router.push('/availability')} />
           </Card>
           <Card>
             <Text variant="heading">3. Weekly availability</Text>

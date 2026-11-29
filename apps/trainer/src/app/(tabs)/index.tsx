@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 import { Text as RNText, View } from 'react-native';
 import { APPLICATION_STATUS_LABEL, formatInr, type ApplicationStatus } from '@gym/shared';
 import {
-  Banner, Button, Card, CountUp, Joined, Loader, numberStyle, Row, Screen, SegmentBar, Stat, Text, TopBar, colors, useApi,
+  Banner, Button, Card, CountUp, Joined, ListItem, Loader, numberStyle, Row, Screen, SegmentBar, Stat, Text, TopBar, colors, useApi,
 } from '@gym/ui';
 
 const WORDMARK = 'FITLIFE COACH';
@@ -25,11 +25,16 @@ const NEXT_STEP: Partial<Record<ApplicationStatus, string>> = {
 export default function Home() {
   const app = useApi<any>('/trainer/application');
   const dash = useApi<any>('/trainer/dashboard');
+  const approved = app.data?.application.status === 'APPROVED';
+  const cal = useApi<any>(approved ? '/trainer/calendar' : null);
+  const inbox = useApi<{ unread: number }>('/me/notifications');
   useFocusEffect(
     useCallback(() => {
       void app.reload();
       void dash.reload();
-    }, [app.reload, dash.reload]),
+      void cal.reload();
+      void inbox.reload();
+    }, [app.reload, dash.reload, cal.reload, inbox.reload]),
   );
   if (!app.data || !dash.data) return <Loader error={app.error ?? dash.error} onRetry={app.reload} />;
   const a = app.data.application;
@@ -37,7 +42,8 @@ export default function Home() {
 
   if (status === 'APPROVED' && dash.data.approved) {
     const d = dash.data;
-    const earnings = Object.entries(d.earnings as Record<string, number>);
+    const net = Object.entries(d.earnings as Record<string, number>).filter(([k]) => k !== 'REVERSED').reduce((sum, [, v]) => sum + v, 0);
+    const today: any[] = (cal.data?.sessions ?? []).filter((x: any) => new Date(x.startsAt).toDateString() === new Date().toDateString());
     return (
       <Screen safeTop tabBarSpace>
         <TopBar wordmark={WORDMARK} badge="Approved" />
@@ -68,20 +74,31 @@ export default function Home() {
         )}
         {d.pendingAssignments > 0 && <Button title="Review offers" onPress={() => router.push('/(tabs)/members')} />}
         <Card tone="light">
-          <Text variant="label">Group cohorts</Text>
-          {d.cohorts.length === 0 && <Text variant="caption">No cohorts assigned yet.</Text>}
-          {d.cohorts.map((c: any) => (
-            <Text key={c.id}>{c.name} · {c.enrolled}/{c.capacity} members</Text>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text variant="label">Today</Text>
+            <Button title="Calendar" variant="ghost" compact onPress={() => router.push('/(tabs)/calendar')} />
+          </Row>
+          {today.length === 0 && <Text variant="caption">No sessions today.</Text>}
+          {today.map((s: any) => (
+            <ListItem key={s.id} title={`${new Date(s.startsAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · ${s.title}`} subtitle={`${s.durationMin} min · ${s.status.toLowerCase()}`} onPress={() => router.push({ pathname: '/session/[id]', params: { id: s.id } })} />
           ))}
         </Card>
         <Card tone="light">
-          <Text variant="label">Earnings</Text>
-          {earnings.length === 0 ? (
-            <Text variant="caption">Earnings appear here once you start coaching. Payouts arrive in phase 3.</Text>
-          ) : (
-            earnings.map(([k, v]) => <Text key={k}>{k.toLowerCase()}: {formatInr(v)}</Text>)
-          )}
+          <Text variant="label">Group cohorts</Text>
+          {d.cohorts.length === 0 && <Text variant="caption">No cohorts assigned yet.</Text>}
+          {d.cohorts.map((c: any) => (
+            <ListItem key={c.id} title={c.name} subtitle={`${c.enrolled}/${c.capacity} members`} onPress={() => router.push({ pathname: '/cohort/[id]', params: { id: c.id } })} />
+          ))}
         </Card>
+        <Card tone="light">
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text variant="label">Earnings</Text>
+            <Text style={{ fontWeight: '600' }}>{formatInr(net)}</Text>
+          </Row>
+          <Text variant="caption">Pending {formatInr(d.earnings.PENDING ?? 0)} · ready {formatInr(d.earnings.ELIGIBLE ?? 0)} · paid {formatInr(d.earnings.PAID ?? 0)}</Text>
+          <Button title="Earnings & payouts" variant="secondary" compact onPress={() => router.push('/earnings')} />
+        </Card>
+        <ListItem title={`Inbox${inbox.data?.unread ? ` · ${inbox.data.unread} new` : ''}`} subtitle="Bookings, reminders and messages from operations" onPress={() => router.push('/inbox')} />
       </Screen>
     );
   }
@@ -125,7 +142,10 @@ export default function Home() {
         <Card key={i.id} tone="accent">
           <Text variant="label">Interview</Text>
           <Text variant="heading">{new Date(i.scheduledAt).toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' })}</Text>
-          <Text>Secure in-app video. The join button appears here at interview time (phase 3).</Text>
+          <Text>Secure in-app video with our reviewer. No other app or link is needed. The room opens 15 minutes before.</Text>
+          {Date.now() >= new Date(i.scheduledAt).getTime() - 15 * 60000 && (
+            <Button title="Join interview" onPress={() => router.push({ pathname: '/room/[id]', params: { id: i.id, kind: 'interview' } })} />
+          )}
         </Card>
       ))}
       {a.nextActions.length > 0 && <Button title="Edit profile & documents" onPress={() => router.push('/(tabs)/application')} />}
